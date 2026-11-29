@@ -29,7 +29,7 @@ export interface InvestorResponse {
 
   deals: {
     id: string;
-    contractNumber;
+    contractNumber: string;
     status: DealStatus;
   }[];
 

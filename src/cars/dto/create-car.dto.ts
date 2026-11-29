@@ -9,6 +9,7 @@ import {
   Min,
   Max,
   IsArray,
+  Matches,
 } from 'class-validator';
 import { CarStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
@@ -30,10 +31,12 @@ export class CreateCarDto {
   @Max(2100, { message: 'Год должен быть не позже 2100' })
   year!: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(17, { message: 'VIN должен содержать 17 символов' })
-  @MaxLength(17, { message: 'VIN должен содержать 17 символов' })
-  vin!: string;
+  @Matches(/^[A-HJ-NPR-Z0-9]{17}$/i, {
+    message: 'VIN должен содержать ровно 17 символов (без I, O, Q)',
+  })
+  vin?: string | null;
 
   @IsOptional()
   @IsString()
