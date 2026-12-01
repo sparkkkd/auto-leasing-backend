@@ -16,6 +16,7 @@ import { AuditLogModule } from './audit-log/audit-log.module';
 import { AuditLogService } from './audit-log/audit-log.service';
 import { AuditLogInterceptor } from './audit-log/interceptors';
 import { ExpenseModule } from './expense/expense.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { ExpenseModule } from './expense/expense.module';
     DocumentsModule,
     AuditLogModule,
     ExpenseModule,
+    DashboardModule,
   ],
   controllers: [],
   providers: [
