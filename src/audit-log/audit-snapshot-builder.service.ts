@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { EntityType } from '@prisma/client';
+import { AuditAction, EntityType } from '@prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 
 export type AuditSnapshot = Record<string, string>;
@@ -11,41 +11,38 @@ export class AuditSnapshotBuilder {
   async buildSummary(
     entityType: EntityType,
     data: Record<string, unknown> | null,
+    action: AuditAction,
     entityId?: string,
   ): Promise<AuditSnapshot | null> {
     if (!data && !entityId) return null;
 
+    if (action === 'UPDATE' && entityId) {
+      return this.buildFromDatabase(entityType, entityId);
+    }
+
     switch (entityType) {
       case 'CAR':
         return this.buildCarSnapshot(data);
-
       case 'DEAL':
         return this.buildDealSnapshot(data);
-
       case 'CLIENT':
         return this.buildClientSnapshot(data);
-
       case 'INVESTOR':
         return this.buildInvestorSnapshot(data);
-
       case 'DOCUMENT':
         return this.buildDocumentSnapshot(data);
-
       case 'PAYMENT':
         return this.buildPaymentSnapshot(data);
-
       case 'EXPENSE':
         return this.buildExpenseSnapshot(data);
-
       case 'USER':
         return this.buildUserSnapshot(data);
-
       default:
         return null;
     }
   }
 
-  async buildPreviousState(
+  private async buildFromDatabase(
     entityType: EntityType,
     entityId: string,
   ): Promise<AuditSnapshot | null> {
@@ -56,56 +53,42 @@ export class AuditSnapshotBuilder {
             where: { id: entityId },
             select: { make: true, model: true, year: true },
           });
-          if (!car) return null;
-          return {
-            make: car.make,
-            model: car.model,
-            year: String(car.year),
-          };
+          return car
+            ? { make: car.make, model: car.model, year: String(car.year) }
+            : null;
         }
-
         case 'DEAL': {
           const deal = await this.prisma.deal.findUnique({
             where: { id: entityId },
             select: { contractNumber: true, status: true },
           });
-          if (!deal) return null;
-          return {
-            contractNumber: deal.contractNumber,
-            status: deal.status,
-          };
+          return deal
+            ? { contractNumber: deal.contractNumber, status: deal.status }
+            : null;
         }
-
         case 'CLIENT': {
           const client = await this.prisma.client.findUnique({
             where: { id: entityId },
             select: { firstName: true, lastName: true },
           });
-          if (!client) return null;
-          return {
-            firstName: client.firstName,
-            lastName: client.lastName,
-          };
+          return client
+            ? { firstName: client.firstName, lastName: client.lastName }
+            : null;
         }
-
         case 'INVESTOR': {
           const investor = await this.prisma.investor.findUnique({
             where: { id: entityId },
             select: { name: true },
           });
-          if (!investor) return null;
-          return { name: investor.name };
+          return investor ? { name: investor.name } : null;
         }
-
         case 'DOCUMENT': {
           const doc = await this.prisma.document.findUnique({
             where: { id: entityId },
             select: { originalName: true },
           });
-          if (!doc) return null;
-          return { originalName: doc.originalName };
+          return doc ? { originalName: doc.originalName } : null;
         }
-
         case 'PAYMENT': {
           const payment = await this.prisma.payment.findUnique({
             where: { id: entityId },
@@ -114,13 +97,13 @@ export class AuditSnapshotBuilder {
               deal: { select: { contractNumber: true } },
             },
           });
-          if (!payment) return null;
-          return {
-            amount: payment.amount.toString(),
-            contractNumber: payment.deal.contractNumber,
-          };
+          return payment
+            ? {
+                amount: payment.amount.toString(),
+                contractNumber: payment.deal.contractNumber,
+              }
+            : null;
         }
-
         case 'EXPENSE': {
           const expense = await this.prisma.expense.findUnique({
             where: { id: entityId },
@@ -131,39 +114,137 @@ export class AuditSnapshotBuilder {
             },
           });
           if (!expense) return null;
-
-          const snapshot: AuditSnapshot = {
-            amount: expense.amount.toString(),
-          };
-
-          if (expense.type === 'CAR' && expense.car) {
+          const snapshot: AuditSnapshot = { amount: expense.amount.toString() };
+          if (expense.type === 'CAR' && expense.car)
             snapshot.carInfo =
               `${expense.car.make} ${expense.car.model} ${expense.car.year}`.trim();
-          } else if (expense.type === 'RENT') {
-            snapshot.expenseType = 'Аренда';
-          }
-
+          else if (expense.type === 'RENT') snapshot.expenseType = 'Аренда';
           return snapshot;
         }
-
         case 'USER': {
           const user = await this.prisma.user.findUnique({
             where: { id: entityId },
             select: { email: true, name: true },
           });
-          if (!user) return null;
-          return { email: user.email, name: user.name };
+          return user ? { email: user.email, name: user.name } : null;
         }
-
         default:
           return null;
       }
+    } catch {
+      return null;
+    }
+  }
+
+  async buildPreviousState(
+    entityType: EntityType,
+    entityId: string,
+    changedFields: Record<string, unknown>,
+  ): Promise<AuditSnapshot | null> {
+    try {
+      const currentState = await this.getCurrentState(entityType, entityId);
+      if (!currentState) return null;
+
+      const previousState: AuditSnapshot = {};
+
+      for (const key of Object.keys(changedFields)) {
+        const value = currentState[key];
+
+        if (value !== undefined) {
+          previousState[key] =
+            typeof value === 'string' ? value : JSON.stringify(value);
+        }
+      }
+
+      return Object.keys(previousState).length > 0 ? previousState : null;
     } catch (error) {
       console.error(
         `[AuditSnapshotBuilder] Failed to build previous state for ${entityType}:${entityId}`,
         error,
       );
       return null;
+    }
+  }
+
+  private async getCurrentState(
+    entityType: EntityType,
+    entityId: string,
+  ): Promise<Record<string, unknown> | null> {
+    switch (entityType) {
+      case 'CAR': {
+        const car = await this.prisma.car.findUnique({
+          where: { id: entityId },
+          select: {
+            make: true,
+            model: true,
+            year: true,
+            comments: true,
+            notes: true,
+          },
+        });
+        return car;
+      }
+      case 'DEAL': {
+        const deal = await this.prisma.deal.findUnique({
+          where: { id: entityId },
+          select: {
+            contractNumber: true,
+            status: true,
+            comments: true,
+            notes: true,
+          },
+        });
+        return deal;
+      }
+      case 'CLIENT': {
+        const client = await this.prisma.client.findUnique({
+          where: { id: entityId },
+          select: {
+            firstName: true,
+            lastName: true,
+            comments: true,
+            notes: true,
+          },
+        });
+        return client;
+      }
+      case 'INVESTOR': {
+        const investor = await this.prisma.investor.findUnique({
+          where: { id: entityId },
+          select: { name: true, comments: true, notes: true },
+        });
+        return investor;
+      }
+      case 'PAYMENT': {
+        const payment = await this.prisma.payment.findUnique({
+          where: { id: entityId },
+          select: { amount: true, comments: true, notes: true },
+        });
+        return payment;
+      }
+      case 'EXPENSE': {
+        const expense = await this.prisma.expense.findUnique({
+          where: { id: entityId },
+          select: { amount: true, type: true, notes: true },
+        });
+        return expense;
+      }
+      case 'DOCUMENT': {
+        const doc = await this.prisma.document.findUnique({
+          where: { id: entityId },
+          select: { originalName: true, comments: true },
+        });
+        return doc;
+      }
+      case 'USER': {
+        const user = await this.prisma.user.findUnique({
+          where: { id: entityId },
+          select: { email: true, name: true },
+        });
+        return user;
+      }
+      default:
+        return null;
     }
   }
 
@@ -276,7 +357,14 @@ export class AuditSnapshotBuilder {
     data: Record<string, unknown> | null,
   ): AuditSnapshot | null {
     if (!data) return null;
+
+    const name = data.name as string | undefined;
     const email = data.email as string | undefined;
-    return email ? { email } : null;
+
+    const snapshot: AuditSnapshot = {};
+    if (name) snapshot.name = name;
+    if (email) snapshot.email = email;
+
+    return Object.keys(snapshot).length > 0 ? snapshot : null;
   }
 }

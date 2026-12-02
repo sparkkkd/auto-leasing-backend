@@ -52,7 +52,11 @@ export class AuditLogInterceptor implements NestInterceptor {
     if (action === 'UPDATE' && entityId) {
       return from(
         this.snapshotBuilder
-          .buildPreviousState(entityType, entityId)
+          .buildPreviousState(
+            entityType,
+            entityId,
+            (request.body as Record<string, unknown>) || {},
+          )
           .catch((error) => {
             console.error(
               '[AuditLog] Failed to build previous state:',
@@ -136,7 +140,7 @@ export class AuditLogInterceptor implements NestInterceptor {
     const dataForSummary = action === 'DELETE' ? responseData : requestBody;
 
     this.snapshotBuilder
-      .buildSummary(entityType, dataForSummary ?? null, finalEntityId)
+      .buildSummary(entityType, dataForSummary ?? null, action, finalEntityId)
       .then((summary) =>
         this.auditLogService.create({
           userId,
