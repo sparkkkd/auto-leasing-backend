@@ -1,13 +1,15 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+
+import { UserRole } from '@prisma/client';
+
+import { Roles } from 'src/auth/decorators';
+import { RolesGuard } from 'src/auth/guards/roles.guard';
+
 import { AuditLogService } from './audit-log.service';
 import { FindAllAuditLogsDto } from './dto';
-import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
-import { UserRole } from '@prisma/client';
 
 @Controller('audit-logs')
 @UseGuards(RolesGuard)
-@Roles(UserRole.ADMIN)
 export class AuditLogController {
   constructor(private readonly auditLogService: AuditLogService) {}
 
@@ -19,8 +21,9 @@ export class AuditLogController {
 
   @Get('recent')
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-  getRecent() {
-    return this.auditLogService.getRecent();
+  getRecent(@Query('limit') limit?: string) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.auditLogService.getRecent(limitNum);
   }
 
   @Get(':id')

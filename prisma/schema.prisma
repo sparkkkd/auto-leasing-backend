@@ -273,15 +273,17 @@ enum DocumentType {
 model AuditLog {
   id String @id @default(cuid())
 
-  userId     String
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  action     AuditAction
-  entityType EntityType
-  entityId   String
-  changes    Json        @default("{}")
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime    @default(now())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action        AuditAction
+  entityType    EntityType
+  entityId      String
+  changes       Json        @default("{}")
+  summary       Json?
+  previousState Json?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime    @default(now())
 
   @@index([userId])
   @@index([entityType])

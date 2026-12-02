@@ -4,7 +4,8 @@ export interface AuditListReponse {
   id: string;
   action: AuditAction;
   entityType: EntityType;
-  changes: any;
+  entityId: string;
+  summary: any;
   user: {
     name: string;
     role: UserRole;
@@ -16,7 +17,10 @@ export interface AuditResponse {
   id: string;
   action: AuditAction;
   entityType: EntityType;
+  entityId: string;
   changes: any;
+  summary: any;
+  previousState: any;
   user: {
     id: string;
     name: string;
@@ -33,7 +37,7 @@ export interface RecentAuditReponse {
   id: string;
   action: AuditAction;
   entityType: EntityType;
-  entityInfo: Record<string, string> | null;
+  summary: Record<string, string>;
   userName: string;
   createdAt: Date;
 }

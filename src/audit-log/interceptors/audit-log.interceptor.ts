@@ -1,17 +1,23 @@
 import {
+  CallHandler,
+  ExecutionContext,
   Injectable,
   NestInterceptor,
-  ExecutionContext,
-  CallHandler,
 } from '@nestjs/common';
-import { Observable, tap } from 'rxjs';
-import { Prisma, AuditAction, EntityType } from '@prisma/client';
-import { AuditLogService } from '../audit-log.service';
+import { AuditAction, EntityType, Prisma } from '@prisma/client';
+import { Observable, from, switchMap, tap } from 'rxjs';
+
 import { AuthenticatedRequest } from 'src/common/types';
+
+import { AuditLogService } from '../audit-log.service';
+import { AuditSnapshotBuilder } from '../audit-snapshot-builder.service';
 
 @Injectable()
 export class AuditLogInterceptor implements NestInterceptor {
-  constructor(private auditLogService: AuditLogService) {}
+  constructor(
+    private auditLogService: AuditLogService,
+    private snapshotBuilder: AuditSnapshotBuilder,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -43,42 +49,112 @@ export class AuditLogInterceptor implements NestInterceptor {
     const userAgent =
       typeof rawUserAgent === 'string' ? rawUserAgent : undefined;
 
+    if (action === 'UPDATE' && entityId) {
+      return from(
+        this.snapshotBuilder
+          .buildPreviousState(entityType, entityId)
+          .catch((error) => {
+            console.error(
+              '[AuditLog] Failed to build previous state:',
+              error instanceof Error ? error.message : String(error),
+            );
+            return null;
+          }),
+      ).pipe(
+        switchMap((previousState) =>
+          next.handle().pipe(
+            tap((responseData: unknown) => {
+              const res = responseData as Record<string, unknown> | undefined;
+              this.logAudit({
+                userId: user.id,
+                action,
+                entityType,
+                entityId,
+                requestBody: request.body as
+                  Record<string, unknown> | undefined,
+                responseData: res,
+                previousState,
+                ipAddress,
+                userAgent,
+              });
+            }),
+          ),
+        ),
+      );
+    }
+
     return next.handle().pipe(
       tap((responseData: unknown) => {
         const res = responseData as Record<string, unknown> | undefined;
-
-        const changes = this.extractChanges(
-          method,
-          request.body as Record<string, unknown> | undefined,
-          res,
-        );
-
-        const getSafeId = (
-          obj: Record<string, unknown> | undefined,
-        ): string => {
-          if (typeof obj?.id === 'string') return obj.id;
-          if (typeof obj?.id === 'number') return String(obj.id);
-          return 'unknown';
-        };
-        const finalEntityId = entityId || getSafeId(res);
-
-        this.auditLogService
-          .create({
-            userId: user.id,
-            action,
-            entityType,
-            entityId: finalEntityId,
-            changes,
-            ipAddress,
-            userAgent,
-          })
-          .catch((error: unknown) => {
-            const errorMessage =
-              error instanceof Error ? error.message : String(error);
-            console.error('Failed to write audit log:', errorMessage);
-          });
+        this.logAudit({
+          userId: user.id,
+          action,
+          entityType,
+          entityId,
+          requestBody: request.body as Record<string, unknown> | undefined,
+          responseData: res,
+          previousState: null,
+          ipAddress,
+          userAgent,
+        });
       }),
     );
+  }
+
+  private logAudit(params: {
+    userId: string;
+    action: AuditAction;
+    entityType: EntityType;
+    entityId: string | null;
+    requestBody: Record<string, unknown> | undefined;
+    responseData: Record<string, unknown> | undefined;
+    previousState: Record<string, string> | null;
+    ipAddress: string | undefined;
+    userAgent: string | undefined;
+  }) {
+    const {
+      userId,
+      action,
+      entityType,
+      entityId,
+      requestBody,
+      responseData,
+      previousState,
+      ipAddress,
+      userAgent,
+    } = params;
+
+    const getSafeId = (obj: Record<string, unknown> | undefined): string => {
+      if (typeof obj?.id === 'string') return obj.id;
+      if (typeof obj?.id === 'number') return String(obj.id);
+      return 'unknown';
+    };
+
+    const finalEntityId = entityId || getSafeId(responseData);
+    const changes = this.extractChanges(action, requestBody, responseData);
+
+    const dataForSummary = action === 'DELETE' ? responseData : requestBody;
+
+    this.snapshotBuilder
+      .buildSummary(entityType, dataForSummary ?? null, finalEntityId)
+      .then((summary) =>
+        this.auditLogService.create({
+          userId,
+          action,
+          entityType,
+          entityId: finalEntityId,
+          changes,
+          summary,
+          previousState,
+          ipAddress,
+          userAgent,
+        }),
+      )
+      .catch((error: unknown) => {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        console.error('[AuditLog] Failed to write audit log:', errorMessage);
+      });
   }
 
   private extractEntityType(url: string): EntityType | null {
@@ -133,7 +209,7 @@ export class AuditLogInterceptor implements NestInterceptor {
   }
 
   private extractChanges(
-    method: string,
+    action: AuditAction,
     body: Record<string, unknown> | undefined,
     responseData: Record<string, unknown> | undefined,
   ): Prisma.InputJsonValue {
@@ -143,14 +219,13 @@ export class AuditLogInterceptor implements NestInterceptor {
       return 'unknown';
     };
 
-    switch (method) {
-      case 'POST': {
+    switch (action) {
+      case 'CREATE': {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { password, ...safeBody } = body || {};
         return { created: safeBody } as Prisma.InputJsonValue;
       }
-      case 'PATCH':
-      case 'PUT': {
+      case 'UPDATE': {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { password: _password, ...safeUpdate } = body || {};
         return { updated: safeUpdate } as Prisma.InputJsonValue;

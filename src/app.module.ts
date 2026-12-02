@@ -17,6 +17,7 @@ import { AuditLogService } from './audit-log/audit-log.service';
 import { AuditLogInterceptor } from './audit-log/interceptors';
 import { ExpenseModule } from './expense/expense.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { AuditSnapshotBuilder } from './audit-log/audit-snapshot-builder.service';
 
 @Module({
   imports: [
@@ -44,9 +45,11 @@ import { DashboardModule } from './dashboard/dashboard.module';
     },
     {
       provide: APP_INTERCEPTOR,
-      useFactory: (auditLogService: AuditLogService) =>
-        new AuditLogInterceptor(auditLogService),
-      inject: [AuditLogService],
+      useFactory: (
+        auditLogService: AuditLogService,
+        auditSnapshotBuilder: AuditSnapshotBuilder,
+      ) => new AuditLogInterceptor(auditLogService, auditSnapshotBuilder),
+      inject: [AuditLogService, AuditSnapshotBuilder],
     },
   ],
 })
