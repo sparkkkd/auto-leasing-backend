@@ -64,7 +64,7 @@ export class DashboardService {
     return deals.map((deal) => {
       const clientPaymentsTotal = deal.payments
         .filter((p) => p.direction === 'CLIENT_TO_COMPANY')
-        .reduce((sum, p) => sum + Number(p.amount), 0);
+        .reduce((sum, p) => sum + Number(p.amount), Number(deal.firstPayment));
 
       const clientTotalAmount = Number(deal.clientTotalAmount);
       const clientRemaining = clientTotalAmount - clientPaymentsTotal;
