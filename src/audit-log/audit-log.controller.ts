@@ -1,4 +1,12 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 
 import { UserRole } from '@prisma/client';
 
@@ -24,6 +32,13 @@ export class AuditLogController {
   getRecent(@Query('limit') limit?: string) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     return this.auditLogService.getRecent(limitNum);
+  }
+
+  @Post('resolve-entities')
+  async resolveEntityNames(
+    @Body() body: { idsByField: Record<string, string[]> },
+  ) {
+    return this.auditLogService.resolveEntityNames(body.idsByField);
   }
 
   @Get(':id')

@@ -164,4 +164,92 @@ export class AuditLogService {
       },
     });
   }
+
+  async resolveEntityNames(
+    idsByField: Record<string, string[]>,
+  ): Promise<Record<string, Record<string, string>>> {
+    const result: Record<string, Record<string, string>> = {};
+
+    const promises = Object.entries(idsByField).map(
+      async ([fieldName, ids]) => {
+        const names: Record<string, string> = {};
+
+        if (ids.length === 0) return { fieldName, names };
+
+        switch (fieldName) {
+          case 'clientId': {
+            const clients = await this.prisma.client.findMany({
+              where: { id: { in: ids } },
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                middleName: true,
+              },
+            });
+            for (const c of clients) {
+              names[c.id] = [c.lastName, c.firstName, c.middleName]
+                .filter(Boolean)
+                .join(' ');
+            }
+            break;
+          }
+          case 'carId': {
+            const cars = await this.prisma.car.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, make: true, model: true, year: true },
+            });
+            for (const c of cars) {
+              names[c.id] = `${c.make} ${c.model} ${c.year}`;
+            }
+            break;
+          }
+          case 'dealId': {
+            const deals = await this.prisma.deal.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, contractNumber: true },
+            });
+            for (const d of deals) {
+              names[d.id] = d.contractNumber;
+            }
+            break;
+          }
+          case 'investorId': {
+            const investors = await this.prisma.investor.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, name: true },
+            });
+            for (const i of investors) {
+              names[i.id] = i.name;
+            }
+            break;
+          }
+          case 'paymentId': {
+            const payments = await this.prisma.payment.findMany({
+              where: { id: { in: ids } },
+              select: {
+                id: true,
+                deal: { select: { contractNumber: true } },
+                amount: true,
+              },
+            });
+            for (const p of payments) {
+              names[p.id] = `${p.deal.contractNumber} · ${String(p.amount)} ₽`;
+            }
+            break;
+          }
+        }
+
+        return { fieldName, names };
+      },
+    );
+
+    const results = await Promise.all(promises);
+
+    for (const { fieldName, names } of results) {
+      result[fieldName] = names;
+    }
+
+    return result;
+  }
 }

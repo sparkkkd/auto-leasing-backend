@@ -26,11 +26,6 @@ export class CreatePaymentDto {
   @IsDateString({}, { message: 'Некорректная дата платежа' })
   paymentDate!: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  description?: string;
-
   @IsString()
   dealId!: string;
 
