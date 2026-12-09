@@ -143,6 +143,22 @@ export class DocumentsService {
               vin: true,
             },
           },
+          client: {
+            select: {
+              id: true,
+              lastName: true,
+              firstName: true,
+              middleName: true,
+            },
+          },
+
+          investor: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+
           payment: {
             select: {
               id: true,
