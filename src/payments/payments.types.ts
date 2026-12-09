@@ -1,4 +1,5 @@
 import { InvestorType, PaymentDirection, Prisma } from '@prisma/client';
+import { Document } from 'src/documents/types';
 
 export interface PaymentsListResponse {
   id: string;
@@ -33,8 +34,6 @@ export interface PaymentsListResponse {
       vin: string | null;
     };
   };
-
-  // TODO Documents
 
   createdAt: Date;
 }
@@ -82,6 +81,8 @@ export interface PaymentResponse {
       sellingPrice: Prisma.Decimal;
     };
   };
+
+  documents: Omit<Document, 'expiresAt'>[];
 
   createdAt: Date;
   updatedAt: Date;

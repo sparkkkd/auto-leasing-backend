@@ -1,4 +1,5 @@
 export interface PaymentScheduleItem {
+  id?: string;
   month: number;
   dueDate: Date;
   status: 'paid' | 'pending' | 'overdue';

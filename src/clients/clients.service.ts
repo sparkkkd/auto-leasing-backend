@@ -103,6 +103,8 @@ export class ClientsService {
             endDate: true,
             createdAt: true,
             status: true,
+            term: true,
+            monthlyPayment: true,
             car: {
               select: {
                 id: true,
@@ -129,6 +131,19 @@ export class ClientsService {
             vin: true,
             equipment: true,
           },
+        },
+        documents: {
+          select: {
+            id: true,
+            originalName: true,
+            type: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            expiresAt: true,
+            comments: true,
+          },
+          orderBy: { createdAt: 'desc' },
         },
         _count: { select: { deals: true, cars: true } },
       },

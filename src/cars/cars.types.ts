@@ -1,4 +1,4 @@
-import { CarStatus, DealStatus, Prisma } from '@prisma/client';
+import { CarStatus, DealStatus, DocumentType, Prisma } from '@prisma/client';
 
 export interface CarsListResponse {
   id: string;
@@ -67,6 +67,17 @@ export interface CarResponse {
     lastName: string;
     middleName: string | null;
   } | null;
+
+  documents: {
+    id: string;
+    originalName: string;
+    type: DocumentType;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    expiresAt: Date | null;
+    comments: string | null;
+  }[];
 
   createdAt: Date;
   updatedAt: Date;

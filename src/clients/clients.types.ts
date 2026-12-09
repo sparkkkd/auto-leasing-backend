@@ -1,4 +1,5 @@
-import { DealStatus } from '@prisma/client';
+import { DealStatus, DocumentType, Prisma } from '@prisma/client';
+import { Document } from 'src/documents/types';
 
 export interface ClientsListResponse {
   id: string;
@@ -48,6 +49,8 @@ export interface ClientResponse {
     endDate: Date;
     createdAt: Date;
     status: DealStatus;
+    term: number;
+    monthlyPayment: Prisma.Decimal;
   }[];
 
   cars: {
@@ -60,6 +63,8 @@ export interface ClientResponse {
     licensePlate: string | null;
     vin: string | null;
   }[];
+
+  documents: Document[];
 
   _count: {
     deals: number;

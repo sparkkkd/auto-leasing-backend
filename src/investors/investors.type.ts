@@ -1,4 +1,4 @@
-import { DealStatus, InvestorType } from '@prisma/client';
+import { DealStatus, DocumentType, InvestorType } from '@prisma/client';
 
 export interface InvestorListResponse {
   id: string;
@@ -31,6 +31,17 @@ export interface InvestorResponse {
     id: string;
     contractNumber: string;
     status: DealStatus;
+  }[];
+
+  documents: {
+    id: string;
+    originalName: string;
+    type: DocumentType;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    expiresAt: Date | null;
+    comments: string | null;
   }[];
 
   _count: {

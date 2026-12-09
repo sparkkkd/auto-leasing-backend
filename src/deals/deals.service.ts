@@ -192,7 +192,52 @@ export class DealsService {
             amount: true,
             paymentDate: true,
             comments: true,
+            documents: {
+              select: {
+                id: true,
+                originalName: true,
+                type: true,
+                mimeType: true,
+                size: true,
+                createdAt: true,
+                comments: true,
+              },
+            },
           },
+        },
+
+        contractScan: {
+          select: {
+            id: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
+        },
+
+        investorContractScan: {
+          select: {
+            id: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
+        },
+
+        documents: {
+          select: {
+            id: true,
+            originalName: true,
+            type: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            expiresAt: true,
+            comments: true,
+          },
+          orderBy: { createdAt: 'desc' },
         },
       },
     });
@@ -440,6 +485,7 @@ export class DealsService {
             firstName: true,
             lastName: true,
             middleName: true,
+            phone: true,
           },
         },
         payments: {
@@ -497,8 +543,10 @@ export class DealsService {
 
       overdueList.push({
         dealId: deal.id,
+        dealContractNumber: deal.contractNumber,
         clientId: deal.client.id,
         clientName,
+        clientPhone: deal.client.phone,
         nextPaymentDate: expectedDate,
         monthlyPayment: Number(deal.monthlyPayment),
         status,
@@ -528,41 +576,65 @@ export class DealsService {
     }
 
     const deals = await this.prisma.deal.findMany({
-      where: {
-        clientId,
-      },
+      where: { clientId },
       include: {
         payments: {
-          where: {
-            direction: PaymentDirection.CLIENT_TO_COMPANY,
-          },
-          orderBy: {
-            paymentDate: 'asc',
-          },
+          where: { direction: PaymentDirection.CLIENT_TO_COMPANY },
+          orderBy: { paymentDate: 'asc' },
         },
       },
-      orderBy: {
-        startDate: 'desc',
-      },
+      orderBy: { startDate: 'desc' },
     });
 
     const now = new Date();
     now.setHours(0, 0, 0, 0);
 
     const schedules: PaymentScheduleDto[] = deals.map((deal) => {
+      // Сопоставляем платежи с месяцами по paymentDate
+      const monthToPayment = new Map<number, (typeof deal.payments)[0]>();
+      const sortedPayments = [...deal.payments].sort(
+        (a, b) =>
+          new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime(),
+      );
+
+      for (const payment of sortedPayments) {
+        const paymentDate = new Date(payment.paymentDate);
+        paymentDate.setUTCHours(0, 0, 0, 0);
+
+        // Ищем месяц, dueDate которого ближе всего к paymentDate
+        let targetMonth = 1;
+        let minDiff = Infinity;
+
+        for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+          const dueDate = addMonthsSafe(deal.startDate, monthIndex);
+          dueDate.setUTCHours(0, 0, 0, 0);
+
+          const diff = Math.abs(paymentDate.getTime() - dueDate.getTime());
+
+          if (diff < minDiff && !monthToPayment.has(monthIndex + 1)) {
+            minDiff = diff;
+            targetMonth = monthIndex + 1;
+          }
+        }
+
+        monthToPayment.set(targetMonth, payment);
+      }
+
+      // Формируем график платежей
       const payments: PaymentScheduleItem[] = [];
 
       for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
         const month = monthIndex + 1;
         const dueDate = addMonthsSafe(deal.startDate, monthIndex);
-        dueDate.setHours(0, 0, 0, 0);
+        dueDate.setUTCHours(0, 0, 0, 0);
 
-        const actualPayment = deal.payments[monthIndex];
+        const actualPayment = monthToPayment.get(month);
 
         let status: 'paid' | 'pending' | 'overdue';
         let paymentId: string | undefined;
         let paidAt: Date | undefined;
         let amount: number | undefined;
+        const id = deal.id || undefined;
 
         if (actualPayment) {
           status = 'paid';
@@ -585,6 +657,7 @@ export class DealsService {
         }
 
         payments.push({
+          id,
           month,
           dueDate,
           status,
@@ -597,12 +670,14 @@ export class DealsService {
       return {
         dealId: deal.id,
         dealStatus: deal.status,
+        dealContractNumber: deal.contractNumber,
         clientName: [client.lastName, client.firstName, client.middleName]
           .filter(Boolean)
           .join(' '),
         monthlyPayment: Number(deal.monthlyPayment),
         term: deal.term,
         startDate: deal.startDate,
+        endDate: deal.endDate,
         payments,
       };
     });

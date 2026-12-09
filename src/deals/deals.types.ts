@@ -1,9 +1,11 @@
 import {
   DealStatus,
+  DocumentType,
   InvestorType,
   PaymentDirection,
   Prisma,
 } from '@prisma/client';
+import { Document } from 'src/documents/types';
 
 export interface DealsListResponse {
   id: string;
@@ -106,8 +108,16 @@ export interface DealResponse {
     amount: Prisma.Decimal;
     paymentDate: Date;
     comments: string | null;
-    // TODO documents;
+    documents: Omit<Document, 'expiresAt'>[];
   }[];
+
+  contractScan: Omit<Document, 'type' | 'comments' | 'expiresAt'> | null;
+  investorContractScan: Omit<
+    Document,
+    'type' | 'comments' | 'expiresAt'
+  > | null;
+
+  documents: Document[];
 
   clientRemaining: number;
   investorRemaining: number;

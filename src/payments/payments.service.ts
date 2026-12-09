@@ -160,6 +160,18 @@ export class PaymentsService {
             },
           },
         },
+        documents: {
+          select: {
+            id: true,
+            originalName: true,
+            type: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            comments: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
 
