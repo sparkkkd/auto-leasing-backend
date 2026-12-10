@@ -150,9 +150,8 @@ export class AuditSnapshotBuilder {
       for (const key of Object.keys(changedFields)) {
         const value = currentState[key];
 
-        if (value !== undefined) {
-          previousState[key] =
-            typeof value === 'string' ? value : JSON.stringify(value);
+        if (value !== undefined && value !== null) {
+          previousState[key] = this.serializeValue(value);
         }
       }
 
@@ -164,6 +163,16 @@ export class AuditSnapshotBuilder {
       );
       return null;
     }
+  }
+
+  private serializeValue(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean')
+      return String(value);
+    if (value instanceof Date) return value.toISOString();
+    if (Array.isArray(value)) return JSON.stringify(value);
+    return JSON.stringify(value);
   }
 
   private async getCurrentState(
@@ -180,9 +189,23 @@ export class AuditSnapshotBuilder {
             year: true,
             comments: true,
             notes: true,
+            color: true,
+            equipment: true,
+            showroom: true,
+            status: true,
+            purchasePrice: true,
+            sellingPrice: true,
+            licensePlate: true,
+            vin: true,
+            clientId: true,
           },
         });
-        return car;
+        if (!car) return null;
+        return {
+          ...car,
+          purchasePrice: Number(car.purchasePrice),
+          sellingPrice: Number(car.sellingPrice),
+        };
       }
       case 'DEAL': {
         const deal = await this.prisma.deal.findUnique({
@@ -192,9 +215,28 @@ export class AuditSnapshotBuilder {
             status: true,
             comments: true,
             notes: true,
+            startDate: true,
+            endDate: true,
+            term: true,
+            firstPayment: true,
+            monthlyPayment: true,
+            finalCarPrice: true,
+            clientTotalAmount: true,
+            investorTotalAmount: true,
+            clientId: true,
+            investorId: true,
+            carId: true,
           },
         });
-        return deal;
+        if (!deal) return null;
+        return {
+          ...deal,
+          firstPayment: Number(deal.firstPayment),
+          monthlyPayment: Number(deal.monthlyPayment),
+          finalCarPrice: Number(deal.finalCarPrice),
+          clientTotalAmount: Number(deal.clientTotalAmount),
+          investorTotalAmount: Number(deal.investorTotalAmount),
+        };
       }
       case 'CLIENT': {
         const client = await this.prisma.client.findUnique({
@@ -202,6 +244,11 @@ export class AuditSnapshotBuilder {
           select: {
             firstName: true,
             lastName: true,
+            middleName: true,
+            phone: true,
+            email: true,
+            passportData: true,
+            address: true,
             comments: true,
             notes: true,
           },
@@ -211,28 +258,63 @@ export class AuditSnapshotBuilder {
       case 'INVESTOR': {
         const investor = await this.prisma.investor.findUnique({
           where: { id: entityId },
-          select: { name: true, comments: true, notes: true },
+          select: {
+            name: true,
+            type: true,
+            contactPerson: true,
+            phone: true,
+            email: true,
+            bankDetails: true,
+            comments: true,
+            notes: true,
+          },
         });
         return investor;
       }
       case 'PAYMENT': {
         const payment = await this.prisma.payment.findUnique({
           where: { id: entityId },
-          select: { amount: true, comments: true, notes: true },
+          select: {
+            amount: true,
+            comments: true,
+            notes: true,
+            direction: true,
+            paymentDate: true,
+            dealId: true,
+          },
         });
-        return payment;
+        if (!payment) return null;
+        return {
+          ...payment,
+          amount: Number(payment.amount),
+        };
       }
       case 'EXPENSE': {
         const expense = await this.prisma.expense.findUnique({
           where: { id: entityId },
-          select: { amount: true, type: true, notes: true },
+          select: {
+            amount: true,
+            type: true,
+            notes: true,
+            comments: true,
+            carId: true,
+          },
         });
-        return expense;
+        if (!expense) return null;
+        return {
+          ...expense,
+          amount: Number(expense.amount),
+        };
       }
       case 'DOCUMENT': {
         const doc = await this.prisma.document.findUnique({
           where: { id: entityId },
-          select: { originalName: true, comments: true },
+          select: {
+            originalName: true,
+            comments: true,
+            type: true,
+            expiresAt: true,
+          },
         });
         return doc;
       }

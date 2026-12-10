@@ -11,6 +11,7 @@ import {
   BadRequestException,
   Res,
   Body,
+  Patch,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -26,6 +27,7 @@ import type {
   UploadedFile as UploadedFileDocument,
 } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
+import { UpdateDocumentDto } from './dto/update-document.dto';
 
 @Controller('documents')
 @UseGuards(RolesGuard)
@@ -105,6 +107,17 @@ export class DocumentsController {
     });
 
     res.send(result.fileBuffer);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  @Patch(':id')
+  @UseInterceptors(FileInterceptor('file'))
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDocumentDto,
+    @UploadedFile() file?: UploadedFileDocument,
+  ) {
+    return this.documentsService.update(id, dto, file);
   }
 
   @Delete(':id')

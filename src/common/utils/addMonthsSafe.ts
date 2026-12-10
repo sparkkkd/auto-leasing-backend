@@ -1,14 +1,16 @@
 export const addMonthsSafe = (date: Date, months: number): Date => {
   const d = new Date(date);
-  const targetMonth = d.getMonth() + months;
-  const targetYear = d.getFullYear() + Math.floor(targetMonth / 12);
+
+  const targetMonth = d.getUTCMonth() + months;
+  const targetYear = d.getUTCFullYear() + Math.floor(targetMonth / 12);
   const actualMonth = targetMonth % 12;
 
-  const day = d.getDate();
+  const day = d.getUTCDate();
 
-  const daysInTargetMonth = new Date(targetYear, actualMonth + 1, 0).getDate();
-
+  const daysInTargetMonth = new Date(
+    Date.UTC(targetYear, actualMonth + 1, 0),
+  ).getUTCDate();
   const targetDay = Math.min(day, daysInTargetMonth);
 
-  return new Date(targetYear, actualMonth, targetDay);
+  return new Date(Date.UTC(targetYear, actualMonth, targetDay));
 };

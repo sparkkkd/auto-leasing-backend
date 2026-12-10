@@ -246,7 +246,6 @@ export class DealsService {
       throw new NotFoundException('Сделка не найдена');
     }
 
-    // Расчет остатков
     const clientPaymentsTotal = deal.payments
       .filter((p) => p.direction === 'CLIENT_TO_COMPANY')
       .reduce((sum, p) => sum + Number(p.amount), 0);
@@ -587,10 +586,9 @@ export class DealsService {
     });
 
     const now = new Date();
-    now.setHours(0, 0, 0, 0);
+    now.setUTCHours(0, 0, 0, 0);
 
     const schedules: PaymentScheduleDto[] = deals.map((deal) => {
-      // Сопоставляем платежи с месяцами по paymentDate
       const monthToPayment = new Map<number, (typeof deal.payments)[0]>();
       const sortedPayments = [...deal.payments].sort(
         (a, b) =>
@@ -601,11 +599,10 @@ export class DealsService {
         const paymentDate = new Date(payment.paymentDate);
         paymentDate.setUTCHours(0, 0, 0, 0);
 
-        // Ищем месяц, dueDate которого ближе всего к paymentDate
         let targetMonth = 1;
         let minDiff = Infinity;
 
-        for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+        for (let monthIndex = 1; monthIndex <= deal.term; monthIndex++) {
           const dueDate = addMonthsSafe(deal.startDate, monthIndex);
           dueDate.setUTCHours(0, 0, 0, 0);
 
@@ -620,10 +617,9 @@ export class DealsService {
         monthToPayment.set(targetMonth, payment);
       }
 
-      // Формируем график платежей
       const payments: PaymentScheduleItem[] = [];
 
-      for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+      for (let monthIndex = 1; monthIndex <= deal.term; monthIndex++) {
         const month = monthIndex + 1;
         const dueDate = addMonthsSafe(deal.startDate, monthIndex);
         dueDate.setUTCHours(0, 0, 0, 0);
@@ -639,7 +635,7 @@ export class DealsService {
         if (actualPayment) {
           status = 'paid';
           paymentId = actualPayment.id;
-          paidAt = actualPayment.paymentDate;
+          paidAt = new Date(actualPayment.paymentDate);
           amount = Number(actualPayment.amount);
         } else {
           if (

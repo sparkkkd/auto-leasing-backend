@@ -12,6 +12,7 @@ import { FindAllDocumentsDto, UploadDocumentDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { UploadedFile } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
+import { UpdateDocumentDto } from './dto/update-document.dto';
 
 @Injectable()
 export class DocumentsService {
@@ -260,6 +261,122 @@ export class DocumentsService {
     } catch {
       throw new NotFoundException('Файл не найден на диске');
     }
+  }
+
+  async update(id: string, dto: UpdateDocumentDto, file?: UploadedFile) {
+    const document = await this.prisma.document.findUnique({
+      where: { id },
+    });
+
+    if (!document) {
+      throw new NotFoundException('Документ не найден');
+    }
+
+    if (dto.carId) {
+      const car = await this.prisma.car.findUnique({
+        where: { id: dto.carId },
+      });
+      if (!car) throw new NotFoundException('Машина не найдена');
+    }
+
+    if (dto.paymentId) {
+      const payment = await this.prisma.payment.findUnique({
+        where: { id: dto.paymentId },
+      });
+      if (!payment) throw new NotFoundException('Платеж не найден');
+    }
+
+    if (dto.dealId) {
+      const deal = await this.prisma.deal.findUnique({
+        where: { id: dto.dealId },
+      });
+      if (!deal) throw new NotFoundException('Сделка не найдена');
+    }
+
+    if (dto.clientId) {
+      const client = await this.prisma.client.findUnique({
+        where: { id: dto.clientId },
+      });
+      if (!client) throw new NotFoundException('Клиент не найден');
+    }
+
+    if (dto.investorId) {
+      const investor = await this.prisma.investor.findUnique({
+        where: { id: dto.investorId },
+      });
+      if (!investor) throw new NotFoundException('Инвестор не найден');
+    }
+
+    let newStoragePath = document.storagePath;
+    let newFileName = document.fileName;
+    let newOriginalName = document.originalName;
+    let newMimeType = document.mimeType;
+    let newSize = document.size;
+
+    if (file) {
+      try {
+        const oldAbsolutePath = this.getAbsolutePath(document.storagePath);
+        await fs.unlink(oldAbsolutePath);
+      } catch {
+        //
+      }
+
+      const ext = path.extname(file.originalname);
+      const uniqueName = `${uuidv4()}${ext}`;
+      const absolutePath = path.join(this.uploadDir, uniqueName);
+
+      newStoragePath = `/uploads/${uniqueName}`;
+      newFileName = uniqueName;
+      newOriginalName = file.originalname;
+      newMimeType = file.mimetype;
+      newSize = file.size;
+
+      await fs.writeFile(absolutePath, file.buffer);
+    }
+
+    return this.prisma.document.update({
+      where: { id },
+      data: {
+        type: dto.type,
+        carId: dto.carId ?? null,
+        clientId: dto.clientId ?? null,
+        investorId: dto.investorId ?? null,
+        dealId: dto.dealId ?? null,
+        paymentId: dto.paymentId ?? null,
+        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        comments: dto.comments ?? null,
+        notes: dto.notes ?? undefined,
+        storagePath: newStoragePath,
+        fileName: newFileName,
+        originalName: newOriginalName,
+        mimeType: newMimeType,
+        size: newSize,
+      },
+      include: {
+        car: {
+          select: {
+            id: true,
+            make: true,
+            model: true,
+            licensePlate: true,
+            vin: true,
+          },
+        },
+        deal: { select: { id: true, contractNumber: true } },
+        client: {
+          select: {
+            id: true,
+            lastName: true,
+            firstName: true,
+            middleName: true,
+          },
+        },
+        investor: { select: { id: true, name: true } },
+        payment: {
+          select: { id: true, deal: { select: { contractNumber: true } } },
+        },
+      },
+    });
   }
 
   async remove(id: string) {

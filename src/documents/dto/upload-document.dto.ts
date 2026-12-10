@@ -7,6 +7,7 @@ import {
   IsDateString,
 } from 'class-validator';
 import { DocumentType } from '@prisma/client';
+import { Transform } from 'class-transformer';
 
 export class UploadDocumentDto {
   @IsEnum(DocumentType, {
@@ -45,6 +46,13 @@ export class UploadDocumentDto {
   comments?: string;
 
   @IsOptional()
+  @Transform(({ value }: { value: string | string[] }) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string') {
+      return value ? [value] : [];
+    }
+    return [];
+  })
   @IsArray()
   @IsString({ each: true, message: 'Каждая заметка должна быть строкой' })
   notes?: string[];

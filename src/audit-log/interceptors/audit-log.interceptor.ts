@@ -128,14 +128,14 @@ export class AuditLogInterceptor implements NestInterceptor {
       userAgent,
     } = params;
 
-    const getSafeId = (obj: Record<string, unknown> | undefined): string => {
-      if (typeof obj?.id === 'string') return obj.id;
-      if (typeof obj?.id === 'number') return String(obj.id);
-      return 'unknown';
-    };
+    const finalEntityId = entityId || this.getSafeId(responseData);
 
-    const finalEntityId = entityId || getSafeId(responseData);
-    const changes = this.extractChanges(action, requestBody, responseData);
+    const changes = this.extractChanges(
+      action,
+      requestBody,
+      responseData,
+      previousState,
+    );
 
     const dataForSummary = action === 'DELETE' ? responseData : requestBody;
 
@@ -216,13 +216,8 @@ export class AuditLogInterceptor implements NestInterceptor {
     action: AuditAction,
     body: Record<string, unknown> | undefined,
     responseData: Record<string, unknown> | undefined,
+    previousState?: Record<string, string> | null,
   ): Prisma.InputJsonValue {
-    const getSafeId = (obj: Record<string, unknown> | undefined): string => {
-      if (typeof obj?.id === 'string') return obj.id;
-      if (typeof obj?.id === 'number') return String(obj.id);
-      return 'unknown';
-    };
-
     switch (action) {
       case 'CREATE': {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -232,15 +227,56 @@ export class AuditLogInterceptor implements NestInterceptor {
       case 'UPDATE': {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { password: _password, ...safeUpdate } = body || {};
+
+        if (previousState && Object.keys(previousState).length > 0) {
+          const filtered: Record<string, unknown> = {};
+
+          for (const key of Object.keys(safeUpdate)) {
+            const oldValue = previousState[key];
+            const newValue = safeUpdate[key];
+
+            const normalizedOld = this.normalizeForComparison(oldValue);
+            const normalizedNew = this.normalizeForComparison(newValue);
+
+            if (normalizedOld !== normalizedNew) {
+              filtered[key] = newValue;
+            }
+          }
+
+          if (Object.keys(filtered).length > 0) {
+            return { updated: filtered } as Prisma.InputJsonValue;
+          }
+
+          return { updated: {} };
+        }
+
         return { updated: safeUpdate } as Prisma.InputJsonValue;
       }
       case 'DELETE': {
         return {
-          deleted: { id: getSafeId(responseData) },
+          deleted: { id: this.getSafeId(responseData) },
         };
       }
       default:
         return {};
     }
+  }
+
+  private normalizeForComparison(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '';
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'boolean') return String(value);
+    if (typeof value === 'string') {
+      const num = Number(value);
+      if (!isNaN(num)) return String(num);
+      return value;
+    }
+    return JSON.stringify(value);
+  }
+
+  private getSafeId(obj: Record<string, unknown> | undefined): string {
+    if (typeof obj?.id === 'string') return obj.id;
+    if (typeof obj?.id === 'number') return String(obj.id);
+    return 'unknown';
   }
 }
