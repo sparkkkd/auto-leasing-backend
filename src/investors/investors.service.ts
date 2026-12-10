@@ -4,7 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DealStatus, Prisma } from '@prisma/client';
 import {
   CreateInvestorDto,
   UpdateInvestorDto,
@@ -173,8 +173,13 @@ export class InvestorsService {
     const investor = await this.prisma.investor.findUnique({
       where: { id },
       include: {
-        _count: {
-          select: { deals: true },
+        deals: {
+          where: {
+            status: {
+              in: [DealStatus.ACTIVE, DealStatus.DRAFT],
+            },
+          },
+          select: { id: true },
         },
       },
     });
@@ -183,9 +188,9 @@ export class InvestorsService {
       throw new NotFoundException('Инвестор не найден');
     }
 
-    if (investor._count.deals > 0) {
+    if (investor.deals.length > 0) {
       throw new BadRequestException(
-        'Нельзя удалить инвестора с активными сделками',
+        'Нельзя удалить инвестора с активными или черновыми сделками',
       );
     }
 

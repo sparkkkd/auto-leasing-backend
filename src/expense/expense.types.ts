@@ -22,7 +22,7 @@ export interface ExpenseResponse {
     id: string;
     name: string;
     role: UserRole;
-  };
+  } | null;
 
   createdAt: Date;
   updatedAt: Date;

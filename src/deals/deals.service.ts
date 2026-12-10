@@ -304,12 +304,18 @@ export class DealsService {
     const existingActiveDeal = await this.prisma.deal.findFirst({
       where: {
         carId: createDealDto.carId,
-        status: DealStatus.ACTIVE,
+        status: {
+          in: [DealStatus.ACTIVE, DealStatus.DRAFT],
+        },
       },
     });
 
-    if (existingActiveDeal) {
+    if (existingActiveDeal?.status === 'ACTIVE') {
       throw new ConflictException('Эта машина уже участвует в активной сделке');
+    }
+
+    if (existingActiveDeal?.status === 'DRAFT') {
+      throw new ConflictException('Эта машина уже участвует в черновой сделке');
     }
 
     const existingDeal = await this.prisma.deal.findUnique({
@@ -403,10 +409,20 @@ export class DealsService {
       DealStatus.TERMINATED,
     ];
 
+    const ACTIVE_CAR_STATUSES: DealStatus[] = [
+      DealStatus.ACTIVE,
+      DealStatus.DRAFT,
+    ];
+
     const shouldReleaseCar =
       updateDealDto.status !== undefined &&
       RELEASE_CAR_STATUSES.includes(updateDealDto.status) &&
       !RELEASE_CAR_STATUSES.includes(deal.status);
+
+    const shouldRestoreCar =
+      updateDealDto.status !== undefined &&
+      ACTIVE_CAR_STATUSES.includes(updateDealDto.status) &&
+      RELEASE_CAR_STATUSES.includes(deal.status);
 
     if (shouldReleaseCar) {
       return this.prisma.$transaction(async (tx) => {
@@ -423,6 +439,27 @@ export class DealsService {
         await tx.car.update({
           where: { id: deal.carId },
           data: { status: CarStatus.IN_STOCK, clientId: null },
+        });
+
+        return updatedDeal;
+      });
+    }
+
+    if (shouldRestoreCar) {
+      return this.prisma.$transaction(async (tx) => {
+        const updatedDeal = await tx.deal.update({
+          where: { id },
+          data: updateDealDto,
+          include: {
+            client: { select: { id: true, firstName: true, lastName: true } },
+            investor: { select: { id: true, name: true } },
+            car: { select: { id: true, make: true, model: true, vin: true } },
+          },
+        });
+
+        await tx.car.update({
+          where: { id: deal.carId },
+          data: { status: CarStatus.IN_WORK, clientId: deal.clientId },
         });
 
         return updatedDeal;

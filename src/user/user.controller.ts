@@ -7,12 +7,14 @@ import {
   Param,
   Delete,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { CreateUserDto, UpdateUserDto } from './dto';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
 import { CurrentUser, Roles } from 'src/auth/decorators';
 import { UserService } from './user.service';
+import { FindAllUsersDto } from './dto/find-all-users.dto';
 
 @Controller('users')
 @UseGuards(RolesGuard)
@@ -21,8 +23,8 @@ export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Get()
-  findAll() {
-    return this.userService.findAll();
+  findAll(@Query() query: FindAllUsersDto) {
+    return this.userService.findAll(query);
   }
 
   @Get(':id')
@@ -41,8 +43,13 @@ export class UserController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.userService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser('id') currentUserId: string) {
+    return this.userService.remove(id, currentUserId);
+  }
+
+  @Patch(':id/activate')
+  activate(@Param('id') id: string) {
+    return this.userService.activate(id);
   }
 
   @Delete(':id/permanent')

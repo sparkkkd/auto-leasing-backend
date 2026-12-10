@@ -4,7 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DealStatus, Prisma } from '@prisma/client';
 import { CreateCarDto, UpdateCarDto, FindAllCarsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
@@ -235,7 +235,14 @@ export class CarsService {
     const car = await this.prisma.car.findUnique({
       where: { id },
       include: {
-        deals: true,
+        deals: {
+          where: {
+            status: {
+              in: [DealStatus.ACTIVE, DealStatus.DRAFT],
+            },
+          },
+          select: { id: true },
+        },
       },
     });
 
@@ -243,7 +250,7 @@ export class CarsService {
       throw new NotFoundException('Машина не найдена');
     }
 
-    if (car.deals) {
+    if (car.deals.length > 0) {
       throw new BadRequestException('Нельзя удалить машину с активной сделкой');
     }
 

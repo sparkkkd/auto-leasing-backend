@@ -4,7 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DealStatus, Prisma } from '@prisma/client';
 import { CreateClientDto, UpdateClientDto, FindAllClientsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
@@ -201,8 +201,13 @@ export class ClientsService {
     const client = await this.prisma.client.findUnique({
       where: { id },
       include: {
-        _count: {
-          select: { deals: true },
+        deals: {
+          where: {
+            status: {
+              in: [DealStatus.ACTIVE, DealStatus.DRAFT],
+            },
+          },
+          select: { id: true },
         },
       },
     });
@@ -211,9 +216,9 @@ export class ClientsService {
       throw new NotFoundException('Клиент не найден');
     }
 
-    if (client._count.deals > 0) {
+    if (client.deals.length > 0) {
       throw new BadRequestException(
-        'Нельзя удалить клиента с активными сделками',
+        'Нельзя удалить клиента с активными или черновыми сделками',
       );
     }
 
