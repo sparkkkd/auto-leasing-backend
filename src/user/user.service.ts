@@ -118,7 +118,6 @@ export class UserService {
       }
     }
 
-    // ✅ Защита: нельзя понизить роль последнего админа
     if (
       updateUserDto.role &&
       updateUserDto.role !== 'ADMIN' &&
@@ -158,14 +157,12 @@ export class UserService {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Пользователь не найден');
 
-    // ✅ Защита от деактивации самого себя
     if (user.id === currentUserId) {
       throw new BadRequestException(
         'Нельзя деактивировать свой собственный аккаунт',
       );
     }
 
-    // ✅ Защита последнего админа
     if (user.role === 'ADMIN' && user.isActive) {
       const adminCount = await this.prisma.user.count({
         where: { role: 'ADMIN', isActive: true },

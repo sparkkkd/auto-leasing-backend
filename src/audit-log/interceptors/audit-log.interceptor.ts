@@ -8,7 +8,6 @@ import { AuditAction, EntityType, Prisma } from '@prisma/client';
 import { Observable, from, switchMap, tap } from 'rxjs';
 
 import { AuthenticatedRequest } from 'src/common/types';
-
 import { AuditLogService } from '../audit-log.service';
 import { AuditSnapshotBuilder } from '../audit-snapshot-builder.service';
 
@@ -22,6 +21,7 @@ export class AuditLogInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const method = request.method;
+    const url = request.url;
 
     if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
       return next.handle();
@@ -31,41 +31,37 @@ export class AuditLogInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    if (request.url.startsWith('/auth/')) {
+    if (url.startsWith('/auth/')) {
       return next.handle();
     }
 
-    const entityType = this.extractEntityType(request.url);
+    const entityType = this.extractEntityType(url);
     if (!entityType) {
       return next.handle();
     }
 
-    const action = this.extractAction(method);
+    const action = this.extractAction(method, url, entityType);
     const user = request.user;
-    const entityId = this.extractEntityId(request.url, method);
+    const entityId = this.extractEntityId(url, method);
     const ipAddress = this.getIpAddress(request);
 
     const rawUserAgent = request.headers['user-agent'];
     const userAgent =
       typeof rawUserAgent === 'string' ? rawUserAgent : undefined;
 
-    if (action === 'UPDATE' && entityId) {
+    if ((action === 'UPDATE' || action === 'DELETE') && entityId) {
       return from(
         this.snapshotBuilder
-          .buildPreviousState(
-            entityType,
-            entityId,
-            (request.body as Record<string, unknown>) || {},
-          )
+          .getCurrentState(entityType, entityId)
           .catch((error) => {
             console.error(
-              '[AuditLog] Failed to build previous state:',
+              '[AuditLog] Failed to get previous state:',
               error instanceof Error ? error.message : String(error),
             );
             return null;
           }),
       ).pipe(
-        switchMap((previousState) =>
+        switchMap((preActionState) =>
           next.handle().pipe(
             tap((responseData: unknown) => {
               const res = responseData as Record<string, unknown> | undefined;
@@ -77,9 +73,11 @@ export class AuditLogInterceptor implements NestInterceptor {
                 requestBody: request.body as
                   Record<string, unknown> | undefined,
                 responseData: res,
-                previousState,
+                preActionState,
                 ipAddress,
                 userAgent,
+                method,
+                url,
               });
             }),
           ),
@@ -97,9 +95,11 @@ export class AuditLogInterceptor implements NestInterceptor {
           entityId,
           requestBody: request.body as Record<string, unknown> | undefined,
           responseData: res,
-          previousState: null,
+          preActionState: null,
           ipAddress,
           userAgent,
+          method,
+          url,
         });
       }),
     );
@@ -112,9 +112,11 @@ export class AuditLogInterceptor implements NestInterceptor {
     entityId: string | null;
     requestBody: Record<string, unknown> | undefined;
     responseData: Record<string, unknown> | undefined;
-    previousState: Record<string, string> | null;
+    preActionState: Record<string, unknown> | null;
     ipAddress: string | undefined;
     userAgent: string | undefined;
+    method: string;
+    url: string;
   }) {
     const {
       userId,
@@ -123,9 +125,11 @@ export class AuditLogInterceptor implements NestInterceptor {
       entityId,
       requestBody,
       responseData,
-      previousState,
+      preActionState,
       ipAddress,
       userAgent,
+      method,
+      url,
     } = params;
 
     const finalEntityId = entityId || this.getSafeId(responseData);
@@ -134,10 +138,14 @@ export class AuditLogInterceptor implements NestInterceptor {
       action,
       requestBody,
       responseData,
-      previousState,
+      preActionState,
+      method,
+      url,
+      entityType,
     );
 
-    const dataForSummary = action === 'DELETE' ? responseData : requestBody;
+    const dataForSummary =
+      action === 'DELETE' ? preActionState || responseData : requestBody;
 
     this.snapshotBuilder
       .buildSummary(entityType, dataForSummary ?? null, action, finalEntityId)
@@ -149,7 +157,9 @@ export class AuditLogInterceptor implements NestInterceptor {
           entityId: finalEntityId,
           changes,
           summary,
-          previousState,
+          previousState: preActionState
+            ? this.serializeState(preActionState)
+            : null,
           ipAddress,
           userAgent,
         }),
@@ -179,7 +189,23 @@ export class AuditLogInterceptor implements NestInterceptor {
     return mapping[resource] || null;
   }
 
-  private extractAction(method: string): AuditAction {
+  private extractAction(
+    method: string,
+    url: string,
+    entityType: EntityType,
+  ): AuditAction {
+    if (
+      method === 'DELETE' &&
+      entityType === 'USER' &&
+      !url.includes('/permanent')
+    ) {
+      return 'UPDATE';
+    }
+
+    if (method === 'PATCH' && url.includes('/activate')) {
+      return 'UPDATE';
+    }
+
     switch (method) {
       case 'POST':
         return 'CREATE';
@@ -196,7 +222,13 @@ export class AuditLogInterceptor implements NestInterceptor {
   private extractEntityId(url: string, method: string): string | null {
     if (['PATCH', 'PUT', 'DELETE'].includes(method)) {
       const segments = url.split('/').filter(Boolean);
-      return segments[segments.length - 1] || null;
+      const lastSegment = segments[segments.length - 1];
+
+      if (['activate', 'permanent'].includes(lastSegment)) {
+        return segments[segments.length - 2] || null;
+      }
+
+      return lastSegment || null;
     }
     return null;
   }
@@ -216,7 +248,10 @@ export class AuditLogInterceptor implements NestInterceptor {
     action: AuditAction,
     body: Record<string, unknown> | undefined,
     responseData: Record<string, unknown> | undefined,
-    previousState?: Record<string, string> | null,
+    preActionState?: Record<string, unknown> | null,
+    method?: string,
+    url?: string,
+    entityType?: EntityType,
   ): Prisma.InputJsonValue {
     switch (action) {
       case 'CREATE': {
@@ -228,34 +263,40 @@ export class AuditLogInterceptor implements NestInterceptor {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { password: _password, ...safeUpdate } = body || {};
 
-        if (previousState && Object.keys(previousState).length > 0) {
-          const filtered: Record<string, unknown> = {};
+        let filtered: Record<string, unknown> = {};
 
+        if (preActionState && Object.keys(preActionState).length > 0) {
           for (const key of Object.keys(safeUpdate)) {
-            const oldValue = previousState[key];
+            const oldValue = preActionState[key];
             const newValue = safeUpdate[key];
 
-            const normalizedOld = this.normalizeForComparison(oldValue);
-            const normalizedNew = this.normalizeForComparison(newValue);
-
-            if (normalizedOld !== normalizedNew) {
+            if (
+              this.normalizeForComparison(oldValue) !==
+              this.normalizeForComparison(newValue)
+            ) {
               filtered[key] = newValue;
             }
           }
-
-          if (Object.keys(filtered).length > 0) {
-            return { updated: filtered } as Prisma.InputJsonValue;
-          }
-
-          return { updated: {} };
+        } else {
+          filtered = { ...safeUpdate };
         }
 
-        return { updated: safeUpdate } as Prisma.InputJsonValue;
+        if (
+          method === 'DELETE' &&
+          entityType === 'USER' &&
+          url &&
+          !url.includes('/permanent')
+        ) {
+          filtered.isActive = false;
+        }
+        if (method === 'PATCH' && url && url.includes('/activate')) {
+          filtered.isActive = true;
+        }
+
+        return { updated: filtered } as Prisma.InputJsonValue;
       }
       case 'DELETE': {
-        return {
-          deleted: { id: this.getSafeId(responseData) },
-        };
+        return { deleted: { id: this.getSafeId(responseData) } };
       }
       default:
         return {};
@@ -267,11 +308,24 @@ export class AuditLogInterceptor implements NestInterceptor {
     if (typeof value === 'number') return String(value);
     if (typeof value === 'boolean') return String(value);
     if (typeof value === 'string') {
-      const num = Number(value);
+      const trimmed = value.trim();
+      const num = Number(trimmed);
       if (!isNaN(num)) return String(num);
-      return value;
+      return trimmed;
     }
     return JSON.stringify(value);
+  }
+
+  private serializeState(
+    state: Record<string, unknown>,
+  ): Record<string, string> {
+    const serialized: Record<string, string> = {};
+    for (const [key, value] of Object.entries(state)) {
+      if (value !== null && value !== undefined) {
+        serialized[key] = this.normalizeForComparison(value);
+      }
+    }
+    return serialized;
   }
 
   private getSafeId(obj: Record<string, unknown> | undefined): string {

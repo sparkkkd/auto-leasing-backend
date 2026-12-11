@@ -65,6 +65,7 @@ export class AuditLogService {
               role: true,
             },
           },
+          changes: true,
           createdAt: true,
         },
       }),
