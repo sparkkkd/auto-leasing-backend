@@ -122,6 +122,20 @@ export class CarsService {
             middleName: true,
           },
         },
+        expenses: {
+          select: {
+            id: true,
+            amount: true,
+            comments: true,
+            createdAt: true,
+            author: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+        },
         documents: {
           select: {
             id: true,

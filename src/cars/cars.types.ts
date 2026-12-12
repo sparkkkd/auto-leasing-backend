@@ -68,6 +68,17 @@ export interface CarResponse {
     middleName: string | null;
   } | null;
 
+  expenses: {
+    id: string;
+    amount: Prisma.Decimal;
+    comments: string | null;
+    createdAt: Date;
+    author: {
+      id: string;
+      name: string;
+    } | null;
+  }[];
+
   documents: {
     id: string;
     originalName: string;
