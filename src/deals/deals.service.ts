@@ -675,6 +675,8 @@ export class DealsService {
           paidAt = new Date(actualPayment.paymentDate);
           amount = Number(actualPayment.amount);
         } else {
+          amount = Number(deal.monthlyPayment);
+
           if (
             deal.status === DealStatus.COMPLETED ||
             deal.status === DealStatus.CANCELLED ||
