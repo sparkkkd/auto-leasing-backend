@@ -22,7 +22,7 @@ export class UserService {
       ? {
           OR: [
             { name: { contains: search, mode: 'insensitive' } },
-            { email: { contains: search, mode: 'insensitive' } },
+            { login: { contains: search, mode: 'insensitive' } },
           ],
         }
       : {};
@@ -34,7 +34,7 @@ export class UserService {
         take: limit,
         select: {
           id: true,
-          email: true,
+          login: true,
           name: true,
           role: true,
           isActive: true,
@@ -60,7 +60,7 @@ export class UserService {
       where: { id },
       select: {
         id: true,
-        email: true,
+        login: true,
         name: true,
         role: true,
         isActive: true,
@@ -75,18 +75,20 @@ export class UserService {
 
   async create(createUserDto: CreateUserDto) {
     const existingUser = await this.prisma.user.findUnique({
-      where: { email: createUserDto.email },
+      where: { login: createUserDto.login },
     });
 
     if (existingUser) {
-      throw new ConflictException('Пользователь с таким email уже существует');
+      throw new ConflictException(
+        'Пользователь с таким логином уже существует',
+      );
     }
 
     const hashedPassword = await argon2.hash(createUserDto.password);
 
     return this.prisma.user.create({
       data: {
-        email: createUserDto.email,
+        login: createUserDto.login,
         password: hashedPassword,
         name: createUserDto.name,
         role: createUserDto.role || 'MANAGER',
@@ -94,7 +96,7 @@ export class UserService {
       },
       select: {
         id: true,
-        email: true,
+        login: true,
         name: true,
         role: true,
         isActive: true,
@@ -107,13 +109,13 @@ export class UserService {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Пользователь не найден');
 
-    if (updateUserDto.email && updateUserDto.email !== user.email) {
+    if (updateUserDto.login && updateUserDto.login !== user.login) {
       const existingUser = await this.prisma.user.findUnique({
-        where: { email: updateUserDto.email },
+        where: { login: updateUserDto.login },
       });
       if (existingUser) {
         throw new ConflictException(
-          'Пользователь с таким email уже существует',
+          'Пользователь с таким логином уже существует',
         );
       }
     }
@@ -144,7 +146,7 @@ export class UserService {
       data: updateData,
       select: {
         id: true,
-        email: true,
+        login: true,
         name: true,
         role: true,
         isActive: true,

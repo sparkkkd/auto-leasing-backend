@@ -193,7 +193,7 @@ export class AuditSnapshotBuilder {
           return await this.prisma.user.findUnique({
             where: { id: entityId },
             select: {
-              email: true,
+              login: true,
               name: true,
               role: true,
               isActive: true,

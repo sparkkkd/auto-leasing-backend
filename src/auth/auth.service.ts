@@ -18,28 +18,28 @@ export class AuthService {
     private auditLogService: AuditLogService,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<User> {
+  async validateUser(login: string, password: string): Promise<User> {
     const user = await this.prisma.user.findUnique({
-      where: { email, isActive: true },
+      where: { login, isActive: true },
     });
 
     if (!user) {
-      throw new UnauthorizedException('Неверный email или пароль');
+      throw new UnauthorizedException('Неверный логин или пароль');
     }
 
     const isPasswordValid = await argon2.verify(user.password, password);
 
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Неверный email или пароль');
+      throw new UnauthorizedException('Неверный логин или пароль');
     }
 
     return user;
   }
 
   async login(loginDto: LoginDto, ipAddress?: string, userAgent?: string) {
-    const user = await this.validateUser(loginDto.email, loginDto.password);
+    const user = await this.validateUser(loginDto.login, loginDto.password);
 
-    const tokens = await this.generateTokens(user.id, user.email);
+    const tokens = await this.generateTokens(user.id, user.login);
 
     await this.saveRefreshToken(user.id, tokens.refreshToken);
 
@@ -49,7 +49,7 @@ export class AuthService {
         action: 'LOGIN',
         entityType: 'USER',
         entityId: user.id,
-        changes: { email: user.email },
+        changes: { login: user.login },
         ipAddress,
         userAgent,
       })
@@ -62,7 +62,7 @@ export class AuthService {
     return {
       user: {
         id: user.id,
-        email: user.email,
+        login: user.login,
         name: user.name,
         role: user.role,
       },
@@ -88,7 +88,7 @@ export class AuthService {
       throw new UnauthorizedException('Пользователь не найден');
     }
 
-    const tokens = await this.generateTokens(user.id, user.email);
+    const tokens = await this.generateTokens(user.id, user.login);
 
     await this.prisma.refreshToken.deleteMany({
       where: { id: tokenRecord.id },
@@ -98,7 +98,7 @@ export class AuthService {
     return {
       user: {
         id: user.id,
-        email: user.email,
+        login: user.login,
         name: user.name,
         role: user.role,
       },
@@ -139,7 +139,7 @@ export class AuthService {
       where: { id: userId },
       select: {
         id: true,
-        email: true,
+        login: true,
         name: true,
         role: true,
         createdAt: true,
@@ -149,7 +149,7 @@ export class AuthService {
     return user;
   }
 
-  private async generateTokens(userId: string, email: string) {
+  private async generateTokens(userId: string, login: string) {
     const jwtSecret = this.configService.getOrThrow<string>('JWT_SECRET');
     const accessExpiresIn = this.configService.getOrThrow<string>(
       'JWT_ACCESS_EXPIRES_IN',
@@ -160,14 +160,14 @@ export class AuthService {
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
-        { sub: userId, email },
+        { sub: userId, login },
         {
           secret: jwtSecret,
           expiresIn: accessExpiresIn as ExpiresStringValue,
         },
       ),
       this.jwtService.signAsync(
-        { sub: userId, email },
+        { sub: userId, login },
         {
           secret: jwtSecret,
           expiresIn: refreshExpiresIn as ExpiresStringValue,

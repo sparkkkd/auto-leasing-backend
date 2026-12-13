@@ -2,7 +2,7 @@ import { DealStatus } from '@prisma/client';
 
 export interface DashboardStatsResponse {
   activeDeals: number;
-  carsInStock: number;
+  carsInWork: number;
   totalClients: number;
   monthlyPayments: string;
 }

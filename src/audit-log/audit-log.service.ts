@@ -97,7 +97,7 @@ export class AuditLogService {
             id: true,
             name: true,
             role: true,
-            email: true,
+            login: true,
             isActive: true,
           },
         },

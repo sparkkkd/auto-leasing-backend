@@ -11,7 +11,7 @@ datasource db {
 
 model User {
   id       String   @id @default(cuid())
-  email    String   @unique
+  login    String   @unique
   password String
   name     String
   role     UserRole @default(MANAGER)

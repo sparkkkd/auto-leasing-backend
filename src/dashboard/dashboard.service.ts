@@ -23,10 +23,10 @@ export class DashboardService {
       59,
     );
 
-    const [activeDeals, carsInStock, totalClients, paymentsAgg] =
+    const [activeDeals, carsInWork, totalClients, paymentsAgg] =
       await Promise.all([
         this.prisma.deal.count({ where: { status: 'ACTIVE' } }),
-        this.prisma.car.count({ where: { status: 'IN_STOCK' } }),
+        this.prisma.car.count({ where: { status: 'IN_WORK' } }),
         this.prisma.client.count(),
         this.prisma.payment.aggregate({
           _sum: { amount: true },
@@ -38,7 +38,7 @@ export class DashboardService {
 
     return {
       activeDeals,
-      carsInStock,
+      carsInWork,
       totalClients,
       monthlyPayments: paymentsAgg._sum.amount?.toString() ?? '0',
     };

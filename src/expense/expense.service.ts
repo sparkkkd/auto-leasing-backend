@@ -40,7 +40,7 @@ export class ExpenseService {
       include: {
         car: true,
         author: {
-          select: { id: true, name: true, email: true },
+          select: { id: true, name: true, login: true },
         },
       },
     });

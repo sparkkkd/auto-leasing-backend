@@ -25,7 +25,7 @@ export interface AuditResponse {
     id: string;
     name: string;
     role: UserRole;
-    email: string;
+    login: string;
     isActive: boolean;
   };
   ipAddress: string | null;
