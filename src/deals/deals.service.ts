@@ -192,6 +192,7 @@ export class DealsService {
             amount: true,
             paymentDate: true,
             comments: true,
+            createdAt: true,
             documents: {
               select: {
                 id: true,

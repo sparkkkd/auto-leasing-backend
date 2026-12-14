@@ -42,12 +42,6 @@ export class AuditSnapshotBuilder {
     }
   }
 
-  /**
-   * Публичный метод для получения текущего состояния сущности.
-   * Используется интерсептором для:
-   * - Сравнения полей при UPDATE
-   * - Сохранения данных перед DELETE (чтобы не потерять их)
-   */
   async getCurrentState(
     entityType: EntityType,
     entityId: string,
@@ -152,11 +146,24 @@ export class AuditSnapshotBuilder {
               paymentDate: true,
               dealId: true,
               comments: true,
+              deal: {
+                select: {
+                  contractNumber: true,
+                },
+              },
               notes: true,
             },
           });
           if (!payment) return null;
-          return { ...payment, amount: Number(payment.amount) };
+          return {
+            amount: Number(payment.amount),
+            direction: payment.direction,
+            paymentDate: payment.paymentDate,
+            dealId: payment.dealId,
+            contractNumber: payment.deal?.contractNumber || '',
+            comments: payment.comments,
+            notes: payment.notes,
+          };
         }
         case 'EXPENSE': {
           const expense = await this.prisma.expense.findUnique({
@@ -302,16 +309,21 @@ export class AuditSnapshotBuilder {
     const amount = data.amount;
     if (amount != null) snapshot.amount = Number(amount).toString();
 
-    const dealId = data.dealId as string | undefined;
-    if (dealId) {
-      try {
-        const deal = await this.prisma.deal.findUnique({
-          where: { id: dealId },
-          select: { contractNumber: true },
-        });
-        if (deal) snapshot.contractNumber = deal.contractNumber;
-      } catch {
-        //
+    const contractNumber = data.contractNumber as string | undefined;
+    if (contractNumber) {
+      snapshot.contractNumber = contractNumber;
+    } else {
+      const dealId = data.dealId as string | undefined;
+      if (dealId) {
+        try {
+          const deal = await this.prisma.deal.findUnique({
+            where: { id: dealId },
+            select: { contractNumber: true },
+          });
+          if (deal) snapshot.contractNumber = deal.contractNumber;
+        } catch {
+          //
+        }
       }
     }
 
