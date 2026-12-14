@@ -551,7 +551,7 @@ export class DealsService {
 
       const currentMonth = paidCount + 1;
 
-      const expectedDate = addMonthsSafe(deal.startDate, paidCount);
+      const expectedDate = addMonthsSafe(deal.startDate, paidCount + 1);
 
       expectedDate.setHours(0, 0, 0, 0);
 
