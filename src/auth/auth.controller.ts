@@ -2,19 +2,17 @@ import {
   Controller,
   Post,
   Body,
-  // UseGuards,
   Get,
   Res,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { Response, Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import type { AuthenticatedRequest, CookieRequest } from 'src/common/types';
 import { CurrentUser, Public } from './decorators';
 
-// import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import type { Response, Request } from 'express';
+import type { AuthenticatedRequest, CookieRequest } from 'src/common/types';
 
 @Controller('auth')
 export class AuthController {
@@ -35,7 +33,7 @@ export class AuthController {
     response.cookie('refreshToken', result.refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
@@ -65,7 +63,7 @@ export class AuthController {
       response.cookie('refreshToken', result.refreshToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
         maxAge: 7 * 24 * 60 * 60 * 1000,
       });
 

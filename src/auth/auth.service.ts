@@ -8,6 +8,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import type { ExpiresStringValue } from 'src/common/types';
 import { AuditLogService } from 'src/audit-log/audit-log.service';
 import { JwtRefreshPayload } from 'src/common/types/jwt.type';
+import { randomUUID } from 'crypto';
 
 @Injectable()
 export class AuthService {
@@ -164,6 +165,7 @@ export class AuthService {
         {
           secret: jwtSecret,
           expiresIn: accessExpiresIn as ExpiresStringValue,
+          jwtid: randomUUID(),
         },
       ),
       this.jwtService.signAsync(
@@ -171,6 +173,7 @@ export class AuthService {
         {
           secret: jwtSecret,
           expiresIn: refreshExpiresIn as ExpiresStringValue,
+          jwtid: randomUUID(),
         },
       ),
     ]);
@@ -182,12 +185,10 @@ export class AuthService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    await this.prisma.refreshToken.create({
-      data: {
-        token,
-        userId,
-        expiresAt,
-      },
+    await this.prisma.refreshToken.upsert({
+      where: { token },
+      update: { expiresAt, userId },
+      create: { token, userId, expiresAt },
     });
   }
 
