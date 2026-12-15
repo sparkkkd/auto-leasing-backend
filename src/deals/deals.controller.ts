@@ -27,6 +27,12 @@ export class DealsController {
     return this.dealsService.getOverduePayments();
   }
 
+  @Get('active-parties')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
+  getActiveParties() {
+    return this.dealsService.getActiveParties();
+  }
+
   @Get()
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
   findAll(@Query() query: FindAllDealsDto) {

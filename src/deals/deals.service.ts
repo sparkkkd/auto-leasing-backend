@@ -510,6 +510,33 @@ export class DealsService {
     return { message: 'Сделка успешно удалена' };
   }
 
+  async getActiveParties() {
+    const where = { status: DealStatus.ACTIVE };
+
+    const [clients, investors] = await Promise.all([
+      this.prisma.client.findMany({
+        where: { deals: { some: where } },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          middleName: true,
+        },
+        orderBy: { lastName: 'asc' },
+      }),
+      this.prisma.investor.findMany({
+        where: { deals: { some: where } },
+        select: {
+          id: true,
+          name: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    return { clients, investors };
+  }
+
   async getOverduePayments(): Promise<OverduePaymentDto[]> {
     const deals = await this.prisma.deal.findMany({
       where: {
