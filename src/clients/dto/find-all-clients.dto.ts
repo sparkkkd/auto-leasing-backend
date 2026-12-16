@@ -1,10 +1,28 @@
-import { IsOptional, IsString, IsInt, Min } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsInt,
+  Min,
+  IsBooleanString,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class FindAllClientsDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @IsOptional()
+  @IsBooleanString()
+  hasActiveDeal?: string;
+
+  @IsOptional()
+  @IsString()
+  dateFrom?: string;
+
+  @IsOptional()
+  @IsString()
+  dateTo?: string;
 
   @IsOptional()
   @Type(() => Number)

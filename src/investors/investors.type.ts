@@ -48,8 +48,6 @@ export interface InvestorResponse {
     deals: number;
   };
 
-  // TODO documents
-
   createdAt: Date;
   updatedAt: Date;
 }

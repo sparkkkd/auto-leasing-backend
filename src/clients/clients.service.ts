@@ -17,7 +17,14 @@ export class ClientsService {
   async findAll(
     query: FindAllClientsDto,
   ): Promise<PaginatedResponse<ClientsListResponse>> {
-    const { search, page = 1, limit = 20 } = query;
+    const {
+      search,
+      page = 1,
+      limit = 20,
+      dateFrom,
+      dateTo,
+      hasActiveDeal,
+    } = query;
     const skip = (page - 1) * limit;
 
     let where: Prisma.ClientWhereInput = {};
@@ -43,6 +50,30 @@ export class ClientsService {
       }
     }
 
+    if (hasActiveDeal === 'true') {
+      where.deals = {
+        some: {
+          status: DealStatus.ACTIVE,
+        },
+      };
+    } else if (hasActiveDeal === 'false') {
+      where.deals = {
+        none: {
+          status: DealStatus.ACTIVE,
+        },
+      };
+    }
+
+    if (dateFrom || dateTo) {
+      where.createdAt = {};
+      if (dateFrom) {
+        where.createdAt.gte = new Date(dateFrom);
+      }
+      if (dateTo) {
+        where.createdAt.lte = new Date(dateTo);
+      }
+    }
+
     const [clients, total] = await Promise.all([
       this.prisma.client.findMany({
         where,
@@ -55,6 +86,7 @@ export class ClientsService {
           lastName: true,
           middleName: true,
           phone: true,
+          createdAt: true,
 
           deals: {
             select: {
