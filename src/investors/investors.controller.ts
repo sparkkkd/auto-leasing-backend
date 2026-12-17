@@ -18,16 +18,29 @@ import {
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
 import { Roles } from 'src/auth/decorators';
+import { InvestorPaymentSchedulesDto } from './dto/investor-payment-schedule.dto';
+import { DealsService } from 'src/deals/deals.service';
 
 @Controller('investors')
 @UseGuards(RolesGuard)
 export class InvestorsController {
-  constructor(private readonly investorsService: InvestorsService) {}
+  constructor(
+    private readonly investorsService: InvestorsService,
+    private readonly dealsService: DealsService,
+  ) {}
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
   findAll(@Query() query: FindAllInvestorsDto) {
     return this.investorsService.findAll(query);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
+  @Get(':id/payments/schedule')
+  getInvestorPaymentSchedule(
+    @Param('id') id: string,
+  ): Promise<InvestorPaymentSchedulesDto> {
+    return this.dealsService.getInvestorPaymentSchedule(id);
   }
 
   @Get(':id')

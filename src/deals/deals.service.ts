@@ -21,6 +21,12 @@ import {
 } from './dto/payment-schedule.dto';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { DealResponse, DealsListResponse } from './deals.types';
+import {
+  InvestorPaymentScheduleDto,
+  InvestorPaymentScheduleItem,
+  InvestorPaymentSchedulesDto,
+} from 'src/investors/dto/investor-payment-schedule.dto';
+import { OverdueInvestorPaymentDto } from 'src/investors/dto/overdue-investor-payment.dto';
 
 @Injectable()
 export class DealsService {
@@ -752,5 +758,224 @@ export class DealsService {
         .join(' '),
       schedules,
     };
+  }
+
+  async getInvestorPaymentSchedule(
+    investorId: string,
+  ): Promise<InvestorPaymentSchedulesDto> {
+    const investor = await this.prisma.investor.findUnique({
+      where: { id: investorId },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
+
+    if (!investor) {
+      throw new NotFoundException('Инвестор не найден');
+    }
+
+    const deals = await this.prisma.deal.findMany({
+      where: { investorId },
+      include: {
+        payments: {
+          where: { direction: PaymentDirection.COMPANY_TO_INVESTOR },
+          orderBy: { paymentDate: 'asc' },
+        },
+      },
+      orderBy: { startDate: 'desc' },
+    });
+
+    const now = new Date();
+    now.setUTCHours(0, 0, 0, 0);
+
+    const schedules: InvestorPaymentScheduleDto[] = deals.map((deal) => {
+      const baseDate = deal.investorFirstPaymentDate
+        ? new Date(deal.investorFirstPaymentDate)
+        : new Date(deal.startDate);
+
+      baseDate.setUTCHours(0, 0, 0, 0);
+
+      const monthlyPayment = Math.round(
+        Number(deal.investorTotalAmount) / deal.term,
+      );
+
+      const monthToPayment = new Map<number, (typeof deal.payments)[0]>();
+      const sortedPayments = [...deal.payments].sort(
+        (a, b) =>
+          new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime(),
+      );
+
+      for (const payment of sortedPayments) {
+        const paymentDate = new Date(payment.paymentDate);
+        paymentDate.setUTCHours(0, 0, 0, 0);
+
+        let targetMonth = 1;
+        let minDiff = Infinity;
+
+        for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+          const dueDate = addMonthsSafe(baseDate, monthIndex);
+          dueDate.setUTCHours(0, 0, 0, 0);
+
+          const diff = Math.abs(paymentDate.getTime() - dueDate.getTime());
+
+          if (diff < minDiff && !monthToPayment.has(monthIndex + 1)) {
+            minDiff = diff;
+            targetMonth = monthIndex + 1;
+          }
+        }
+
+        monthToPayment.set(targetMonth, payment);
+      }
+
+      const payments: InvestorPaymentScheduleItem[] = [];
+
+      for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+        const month = monthIndex + 1;
+        const dueDate = addMonthsSafe(baseDate, monthIndex);
+        dueDate.setUTCHours(0, 0, 0, 0);
+
+        const actualPayment = monthToPayment.get(month);
+
+        let status: 'paid' | 'pending' | 'overdue';
+        let paymentId: string | undefined;
+        let paidAt: Date | undefined;
+        let amount: number;
+
+        if (actualPayment) {
+          status = 'paid';
+          paymentId = actualPayment.id;
+          paidAt = new Date(actualPayment.paymentDate);
+          amount = Number(actualPayment.amount);
+        } else {
+          amount = monthlyPayment;
+
+          if (
+            deal.status === DealStatus.COMPLETED ||
+            deal.status === DealStatus.CANCELLED ||
+            deal.status === DealStatus.TERMINATED
+          ) {
+            status = 'pending';
+          } else {
+            const daysUntilDue = Math.floor(
+              (dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
+            );
+            status = daysUntilDue < 0 ? 'overdue' : 'pending';
+          }
+        }
+
+        payments.push({
+          id: deal.id,
+          month,
+          dueDate,
+          status,
+          paymentId,
+          paidAt,
+          amount,
+        });
+      }
+
+      return {
+        dealId: deal.id,
+        dealStatus: deal.status,
+        dealContractNumber: deal.contractNumber,
+        investorName: investor.name,
+        monthlyPayment,
+        term: deal.term,
+        startDate: deal.startDate,
+        endDate: deal.endDate,
+        payments,
+      };
+    });
+
+    return {
+      investorId: investor.id,
+      investorName: investor.name,
+      schedules,
+    };
+  }
+
+  async getOverdueInvestorPayments(): Promise<OverdueInvestorPaymentDto[]> {
+    const deals = await this.prisma.deal.findMany({
+      where: {
+        status: DealStatus.ACTIVE,
+      },
+      include: {
+        investor: {
+          select: {
+            id: true,
+            name: true,
+            contactPerson: true,
+            phone: true,
+          },
+        },
+        payments: {
+          where: {
+            direction: PaymentDirection.COMPANY_TO_INVESTOR,
+          },
+          orderBy: {
+            paymentDate: 'asc',
+          },
+        },
+      },
+    });
+
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    const MS_PER_DAY = 1000 * 60 * 60 * 24;
+    const overdueList: OverdueInvestorPaymentDto[] = [];
+
+    for (const deal of deals) {
+      const paidCount = deal.payments.length;
+
+      if (paidCount >= deal.term) {
+        continue;
+      }
+
+      const currentMonth = paidCount + 1;
+
+      const baseDate = deal.investorFirstPaymentDate
+        ? new Date(deal.investorFirstPaymentDate)
+        : new Date(deal.startDate);
+
+      baseDate.setHours(0, 0, 0, 0);
+
+      const expectedDate = addMonthsSafe(baseDate, paidCount);
+      expectedDate.setHours(0, 0, 0, 0);
+
+      const daysUntilDue = Math.floor(
+        (expectedDate.getTime() - now.getTime()) / MS_PER_DAY,
+      );
+
+      let status: 'warning' | 'critical' | 'overdue';
+      if (daysUntilDue < 0) {
+        status = 'overdue';
+      } else if (daysUntilDue <= 1) {
+        status = 'critical';
+      } else if (daysUntilDue <= 3) {
+        status = 'warning';
+      } else {
+        continue;
+      }
+
+      overdueList.push({
+        dealId: deal.id,
+        dealContractNumber: deal.contractNumber,
+        investorId: deal.investor.id,
+        investorName: deal.investor.name,
+        investorContactPerson: deal.investor.contactPerson,
+        investorPhone: deal.investor.phone,
+        nextPaymentDate: expectedDate,
+        monthlyPayment: Math.round(
+          Number(deal.investorTotalAmount) / deal.term,
+        ),
+        status,
+        daysUntilDue,
+        currentMonth,
+      });
+    }
+
+    return overdueList.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
   }
 }

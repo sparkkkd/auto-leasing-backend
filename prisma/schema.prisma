@@ -152,6 +152,8 @@ model Deal {
   clientTotalAmount   Decimal @db.Decimal(12, 2)
   investorTotalAmount Decimal @db.Decimal(12, 2)
 
+  investorFirstPaymentDate DateTime?
+
   payments  Payment[]
   documents Document[]
 

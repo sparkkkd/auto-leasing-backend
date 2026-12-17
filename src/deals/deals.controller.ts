@@ -15,6 +15,7 @@ import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
 import { Roles } from 'src/auth/decorators';
 import { OverduePaymentDto } from './dto/overdue-payment.dto';
+import { OverdueInvestorPaymentDto } from 'src/investors/dto/overdue-investor-payment.dto';
 
 @Controller('deals')
 @UseGuards(RolesGuard)
@@ -31,6 +32,12 @@ export class DealsController {
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
   getActiveParties() {
     return this.dealsService.getActiveParties();
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  @Get('overdue-investor-payments')
+  getOverdueInvestorPayments(): Promise<OverdueInvestorPaymentDto[]> {
+    return this.dealsService.getOverdueInvestorPayments();
   }
 
   @Get()

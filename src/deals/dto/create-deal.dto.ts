@@ -56,6 +56,10 @@ export class CreateDealDto {
   investorTotalAmount!: number;
 
   @IsOptional()
+  @IsDateString()
+  investorFirstPaymentDate?: string;
+
+  @IsOptional()
   @IsEnum(DealStatus, {
     message:
       'Статус должен быть DRAFT, ACTIVE, COMPLETED, CANCELLED или TERMINATED',
