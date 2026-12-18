@@ -7,6 +7,7 @@ import {
   IsArray,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { PaymentDirection } from '@prisma/client';
 import { Type } from 'class-transformer';
@@ -26,8 +27,18 @@ export class CreatePaymentDto {
   @IsDateString({}, { message: 'Некорректная дата платежа' })
   paymentDate!: string;
 
-  @IsString()
+  @IsString({ message: 'Выберите сделку' })
   dealId!: string;
+
+  @ValidateIf(
+    (o: CreatePaymentDto) =>
+      o.direction === PaymentDirection.COMPANY_TO_INVESTOR,
+    {
+      message: 'investorId обязателен для платежей COMPANY_TO_INVESTOR',
+    },
+  )
+  @IsString()
+  investorId?: string;
 
   @IsOptional()
   @IsString()

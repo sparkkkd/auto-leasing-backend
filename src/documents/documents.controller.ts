@@ -12,6 +12,7 @@ import {
   Res,
   Body,
   Patch,
+  NotFoundException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -28,11 +29,23 @@ import type {
 } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
+import {
+  DocumentGeneratorService,
+  type DocumentTemplateType,
+} from 'src/document-generator/document-generator.service';
+
+const VALID_TEMPLATES: DocumentTemplateType[] = [
+  'contract-client',
+  'contract-investor',
+];
 
 @Controller('documents')
 @UseGuards(RolesGuard)
 export class DocumentsController {
-  constructor(private readonly documentsService: DocumentsService) {}
+  constructor(
+    private readonly documentsService: DocumentsService,
+    private documentGenerator: DocumentGeneratorService,
+  ) {}
 
   @Post('upload')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
@@ -80,6 +93,48 @@ export class DocumentsController {
   ): Promise<ExpiringInsuranceDto[]> {
     const daysThreshold = days ? Number(days) : 7;
     return this.documentsService.getExpiringInsurance(daysThreshold);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  @Get('generate/:dealId')
+  async generateDocument(
+    @Param('dealId') dealId: string,
+    @Query('template') template: DocumentTemplateType,
+    @Res() res: Response,
+  ) {
+    if (!VALID_TEMPLATES.includes(template)) {
+      throw new BadRequestException(
+        `Неверный тип шаблона. Допустимые: ${VALID_TEMPLATES.join(', ')}`,
+      );
+    }
+
+    try {
+      const buffer = await this.documentGenerator.generateDealDocument(
+        dealId,
+        template,
+      );
+
+      const fileName = `${template}-${dealId.slice(0, 8)}.docx`;
+
+      res.set({
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': `attachment; filename="${encodeURIComponent(fileName)}"`,
+        'Content-Length': buffer.length,
+      });
+
+      res.send(buffer);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+
+      console.error('Ошибка генерации документа:', error);
+
+      const message =
+        error instanceof Error ? error.message : 'Неизвестная ошибка';
+      throw new BadRequestException(`Ошибка генерации: ${message}`);
+    }
   }
 
   @Get()

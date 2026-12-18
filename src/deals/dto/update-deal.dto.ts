@@ -4,7 +4,7 @@ import { CreateDealDto } from './create-deal.dto';
 const UpdateableDealDto = OmitType(CreateDealDto, [
   'clientId',
   'carId',
-  'investorId',
+  // 'investors',
 ] as const);
 
 export class UpdateDealDto extends PartialType(UpdateableDealDto) {}

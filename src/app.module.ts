@@ -18,6 +18,7 @@ import { AuditLogInterceptor } from './audit-log/interceptors';
 import { ExpenseModule } from './expense/expense.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { AuditSnapshotBuilder } from './audit-log/audit-snapshot-builder.service';
+import { DocumentGeneratorModule } from './document-generator/document-generator.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { AuditSnapshotBuilder } from './audit-log/audit-snapshot-builder.service
     AuditLogModule,
     ExpenseModule,
     DashboardModule,
+    DocumentGeneratorModule,
   ],
   controllers: [],
   providers: [

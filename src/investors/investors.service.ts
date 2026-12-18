@@ -39,7 +39,9 @@ export class InvestorsService {
       if (words.length > 0) {
         where.AND = words.map((word) => ({
           OR: [
-            { name: { contains: word, mode: 'insensitive' } },
+            { lastName: { contains: word, mode: 'insensitive' } },
+            { firstName: { contains: word, mode: 'insensitive' } },
+            { middleName: { contains: word, mode: 'insensitive' } },
             { contactPerson: { contains: word, mode: 'insensitive' } },
             { phone: { contains: word } },
             { email: { contains: word, mode: 'insensitive' } },
@@ -56,14 +58,16 @@ export class InvestorsService {
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
-          name: true,
+          lastName: true,
+          firstName: true,
+          middleName: true,
           type: true,
           contactPerson: true,
           phone: true,
           bankDetails: true,
           comments: true,
           createdAt: true,
-          _count: { select: { deals: true } },
+          _count: { select: { dealInvestors: true } },
         },
       }),
       this.prisma.investor.count({ where }),
@@ -83,7 +87,9 @@ export class InvestorsService {
       where: { id },
       select: {
         id: true,
-        name: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
         type: true,
         contactPerson: true,
         phone: true,
@@ -91,15 +97,27 @@ export class InvestorsService {
         bankDetails: true,
         comments: true,
         notes: true,
+        birthDate: true,
+        address: true,
+        passportData: true,
+        passportIssuer: true,
+        passportIssueDate: true,
+        passportCode: true,
         createdAt: true,
         updatedAt: true,
 
-        deals: {
+        dealInvestors: {
           orderBy: { createdAt: 'desc' },
           select: {
-            id: true,
-            contractNumber: true,
-            status: true,
+            investorTotalAmount: true,
+            investorFirstPaymentDate: true,
+            deal: {
+              select: {
+                id: true,
+                contractNumber: true,
+                status: true,
+              },
+            },
           },
         },
 
@@ -117,7 +135,7 @@ export class InvestorsService {
           orderBy: { createdAt: 'desc' },
         },
 
-        _count: { select: { deals: true } },
+        _count: { select: { dealInvestors: true } },
       },
     });
 
@@ -140,7 +158,24 @@ export class InvestorsService {
     }
 
     return this.prisma.investor.create({
-      data: createInvestorDto,
+      data: {
+        lastName: createInvestorDto.lastName,
+        firstName: createInvestorDto.firstName,
+        middleName: createInvestorDto.middleName,
+        birthDate: new Date(createInvestorDto.birthDate),
+        address: createInvestorDto.address,
+        passportData: createInvestorDto.passportData,
+        passportIssuer: createInvestorDto.passportIssuer,
+        passportIssueDate: new Date(createInvestorDto.passportIssueDate),
+        passportCode: createInvestorDto.passportCode,
+        type: createInvestorDto.type,
+        contactPerson: createInvestorDto.contactPerson,
+        phone: createInvestorDto.phone,
+        email: createInvestorDto.email,
+        bankDetails: createInvestorDto.bankDetails,
+        comments: createInvestorDto.comments,
+        notes: createInvestorDto.notes,
+      },
     });
   }
 
@@ -163,9 +198,18 @@ export class InvestorsService {
       }
     }
 
+    const data: Prisma.InvestorUpdateInput = { ...updateInvestorDto };
+
+    if (updateInvestorDto.birthDate) {
+      data.birthDate = new Date(updateInvestorDto.birthDate);
+    }
+    if (updateInvestorDto.passportIssueDate) {
+      data.passportIssueDate = new Date(updateInvestorDto.passportIssueDate);
+    }
+
     return this.prisma.investor.update({
       where: { id },
-      data: updateInvestorDto,
+      data,
     });
   }
 
@@ -173,13 +217,14 @@ export class InvestorsService {
     const investor = await this.prisma.investor.findUnique({
       where: { id },
       include: {
-        deals: {
-          where: {
-            status: {
-              in: [DealStatus.ACTIVE, DealStatus.DRAFT],
+        dealInvestors: {
+          include: {
+            deal: {
+              select: {
+                status: true,
+              },
             },
           },
-          select: { id: true },
         },
       },
     });
@@ -188,7 +233,13 @@ export class InvestorsService {
       throw new NotFoundException('Инвестор не найден');
     }
 
-    if (investor.deals.length > 0) {
+    const activeStatuses: DealStatus[] = [DealStatus.ACTIVE, DealStatus.DRAFT];
+
+    const hasActiveDeals = investor.dealInvestors.some((di) =>
+      activeStatuses.includes(di.deal.status),
+    );
+
+    if (hasActiveDeals) {
       throw new BadRequestException(
         'Нельзя удалить инвестора с активными или черновыми сделками',
       );

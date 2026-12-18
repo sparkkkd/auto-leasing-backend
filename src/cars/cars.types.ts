@@ -54,9 +54,7 @@ export interface CarResponse {
     monthlyPayment: Prisma.Decimal;
     finalCarPrice: Prisma.Decimal;
     clientTotalAmount: Prisma.Decimal;
-    investorTotalAmount: Prisma.Decimal;
     status: DealStatus;
-
     createdAt: Date;
   }[];
 

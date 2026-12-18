@@ -15,6 +15,10 @@ export class FindAllPaymentsDto {
   dealId?: string;
 
   @IsOptional()
+  @IsString()
+  investorId?: string;
+
+  @IsOptional()
   @IsEnum(PaymentDirection, {
     message:
       'Направление должно быть CLIENT_TO_COMPANY (клиентом компании) или COMPANY_TO_INVESTOR (компанией инвестору)',

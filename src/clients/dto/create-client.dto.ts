@@ -15,14 +15,14 @@ export class CreateClientDto {
   firstName!: string;
 
   @IsString()
+  @MinLength(1, { message: 'Отчество обязательна' })
+  @MaxLength(100)
+  middleName!: string;
+
+  @IsString()
   @MinLength(1, { message: 'Фамилия обязательна' })
   @MaxLength(100)
   lastName!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  middleName?: string;
 
   @IsString()
   @Matches(

@@ -15,10 +15,6 @@ import { FindAllAuditLogsDto } from './dto';
 export class AuditLogService {
   constructor(private prisma: PrismaService) {}
 
-  /**
-   * Список записей журнала с фильтрами и пагинацией.
-   * Возвращает summary для быстрого отображения в UI.
-   */
   async findAll(
     query: FindAllAuditLogsDto,
   ): Promise<PaginatedResponse<AuditListReponse>> {
@@ -218,10 +214,15 @@ export class AuditLogService {
           case 'investorId': {
             const investors = await this.prisma.investor.findMany({
               where: { id: { in: ids } },
-              select: { id: true, name: true },
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                middleName: true,
+              },
             });
             for (const i of investors) {
-              names[i.id] = i.name;
+              names[i.id] = `${i.lastName} ${i.firstName} ${i.middleName}`;
             }
             break;
           }

@@ -52,7 +52,9 @@ export class DealsService {
     }
 
     if (investorId) {
-      where.investorId = investorId;
+      where.dealInvestors = {
+        some: { investorId },
+      };
     }
 
     if (status) {
@@ -72,11 +74,23 @@ export class DealsService {
             { comments: { contains: word, mode: 'insensitive' } },
             { client: { firstName: { contains: word, mode: 'insensitive' } } },
             { client: { lastName: { contains: word, mode: 'insensitive' } } },
-            { investor: { name: { contains: word, mode: 'insensitive' } } },
             { car: { make: { contains: word, mode: 'insensitive' } } },
             { car: { model: { contains: word, mode: 'insensitive' } } },
             { car: { vin: { contains: word, mode: 'insensitive' } } },
             { car: { licensePlate: { contains: word, mode: 'insensitive' } } },
+            {
+              dealInvestors: {
+                some: {
+                  investor: {
+                    OR: [
+                      { lastName: { contains: word, mode: 'insensitive' } },
+                      { firstName: { contains: word, mode: 'insensitive' } },
+                      { middleName: { contains: word, mode: 'insensitive' } },
+                    ],
+                  },
+                },
+              },
+            },
           ],
         }));
       }
@@ -97,13 +111,25 @@ export class DealsService {
           monthlyPayment: true,
           finalCarPrice: true,
           clientTotalAmount: true,
-          investorTotalAmount: true,
           status: true,
           createdAt: true,
           client: {
             select: { id: true, firstName: true, lastName: true, phone: true },
           },
-          investor: { select: { id: true, name: true, type: true } },
+          dealInvestors: {
+            select: {
+              investorTotalAmount: true,
+              investor: {
+                select: {
+                  id: true,
+                  lastName: true,
+                  firstName: true,
+                  middleName: true,
+                  type: true,
+                },
+              },
+            },
+          },
           car: {
             select: {
               id: true,
@@ -142,7 +168,6 @@ export class DealsService {
         monthlyPayment: true,
         finalCarPrice: true,
         clientTotalAmount: true,
-        investorTotalAmount: true,
         status: true,
         comments: true,
         notes: true,
@@ -178,15 +203,25 @@ export class DealsService {
             sellingPrice: true,
           },
         },
-        investor: {
+
+        dealInvestors: {
           select: {
             id: true,
-            name: true,
-            type: true,
-            contactPerson: true,
-            phone: true,
-            bankDetails: true,
-            comments: true,
+            investorTotalAmount: true,
+            investorFirstPaymentDate: true,
+            investor: {
+              select: {
+                id: true,
+                lastName: true,
+                firstName: true,
+                middleName: true,
+                type: true,
+                contactPerson: true,
+                phone: true,
+                bankDetails: true,
+                comments: true,
+              },
+            },
           },
         },
 
@@ -199,6 +234,7 @@ export class DealsService {
             paymentDate: true,
             comments: true,
             createdAt: true,
+            investorId: true,
             documents: {
               select: {
                 id: true,
@@ -257,19 +293,45 @@ export class DealsService {
       .filter((p) => p.direction === 'CLIENT_TO_COMPANY')
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
+    const investorsRemaining = deal.dealInvestors.map((di) => {
+      const investorTotalAmount = Number(di.investorTotalAmount);
+
+      const investorPaid = deal.payments
+        .filter(
+          (p) =>
+            p.direction === 'COMPANY_TO_INVESTOR' &&
+            p.investorId === di.investor.id,
+        )
+        .reduce((sum, p) => sum + Number(p.amount), 0);
+
+      const investorRemaining = investorTotalAmount - investorPaid;
+
+      return {
+        investorId: di.investor.id,
+        investorName: [
+          di.investor.lastName,
+          di.investor.firstName,
+          di.investor.middleName,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        totalAmount: investorTotalAmount,
+        paid: Math.round(investorPaid),
+        remaining: Math.round(investorRemaining),
+      };
+    });
+
     const investorPaymentsTotal = deal.payments
       .filter((p) => p.direction === 'COMPANY_TO_INVESTOR')
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
     const clientTotalAmount = Number(deal.clientTotalAmount);
-    const investorTotalAmount = Number(deal.investorTotalAmount);
 
     return {
       ...deal,
       clientTotalAmount,
-      investorTotalAmount,
       clientRemaining: clientTotalAmount - clientPaymentsTotal,
-      investorRemaining: investorTotalAmount - investorPaymentsTotal,
+      investorsRemaining,
       clientPaid: clientPaymentsTotal,
       investorPaid: investorPaymentsTotal,
     };
@@ -292,11 +354,13 @@ export class DealsService {
       throw new NotFoundException('Клиент не найден');
     }
 
-    const investor = await this.prisma.investor.findUnique({
-      where: { id: createDealDto.investorId },
-    });
-    if (!investor) {
-      throw new NotFoundException('Инвестор не найден');
+    for (const inv of createDealDto.investors) {
+      const investor = await this.prisma.investor.findUnique({
+        where: { id: inv.investorId },
+      });
+      if (!investor) {
+        throw new NotFoundException(`Инвестор ${inv.investorId} не найден`);
+      }
     }
 
     const car = await this.prisma.car.findUnique({
@@ -316,6 +380,13 @@ export class DealsService {
         },
       },
     });
+
+    const uniqueInvestorIds = new Set(
+      createDealDto.investors.map((inv) => inv.investorId),
+    );
+    if (uniqueInvestorIds.size !== createDealDto.investors.length) {
+      throw new BadRequestException('Переданы дубликаты инвесторов');
+    }
 
     if (existingActiveDeal?.status === 'ACTIVE') {
       throw new ConflictException('Эта машина уже участвует в активной сделке');
@@ -339,7 +410,6 @@ export class DealsService {
         data: {
           clientId: createDealDto.clientId,
           carId: createDealDto.carId,
-          investorId: createDealDto.investorId,
           contractNumber: createDealDto.contractNumber,
           startDate: new Date(createDealDto.startDate),
           endDate: new Date(createDealDto.endDate),
@@ -348,16 +418,31 @@ export class DealsService {
           monthlyPayment: createDealDto.monthlyPayment,
           finalCarPrice: createDealDto.finalCarPrice,
           clientTotalAmount: createDealDto.clientTotalAmount,
-          investorTotalAmount: createDealDto.investorTotalAmount,
           status: createDealDto.status || 'ACTIVE',
           contractScanId: createDealDto.contractScanId,
           investorContractScanId: createDealDto.investorContractScanId,
           comments: createDealDto.comments,
           notes: createDealDto.notes,
+
+          dealInvestors: {
+            create: createDealDto.investors.map((inv) => ({
+              investor: { connect: { id: inv.investorId } },
+              investorTotalAmount: inv.investorTotalAmount,
+              investorFirstPaymentDate: inv.investorFirstPaymentDate
+                ? new Date(inv.investorFirstPaymentDate)
+                : undefined,
+            })),
+          },
         },
         include: {
           client: { select: { id: true, firstName: true, lastName: true } },
-          investor: { select: { id: true, name: true } },
+          dealInvestors: {
+            include: {
+              investor: {
+                select: { id: true, lastName: true, firstName: true },
+              },
+            },
+          },
           car: { select: { id: true, make: true, model: true, vin: true } },
           contractScan: true,
           investorContractScan: true,
@@ -378,18 +463,30 @@ export class DealsService {
   async update(id: string, updateDealDto: UpdateDealDto) {
     const deal = await this.prisma.deal.findUnique({
       where: { id },
+      include: {
+        dealInvestors: { select: { id: true, investorId: true } },
+      },
     });
 
     if (!deal) {
       throw new NotFoundException('Сделка не найдена');
     }
 
-    const startDate = updateDealDto.startDate
-      ? new Date(updateDealDto.startDate)
-      : deal.startDate;
-    const endDate = updateDealDto.endDate
-      ? new Date(updateDealDto.endDate)
-      : deal.endDate;
+    const { investors: incomingInvestors, ...dtoWithoutInvestors } =
+      updateDealDto;
+
+    const data: Prisma.DealUpdateInput = {
+      ...dtoWithoutInvestors,
+      startDate: updateDealDto.startDate
+        ? new Date(updateDealDto.startDate)
+        : undefined,
+      endDate: updateDealDto.endDate
+        ? new Date(updateDealDto.endDate)
+        : undefined,
+    };
+
+    const startDate = data.startDate ?? deal.startDate;
+    const endDate = data.endDate ?? deal.endDate;
 
     if (endDate <= startDate) {
       throw new BadRequestException(
@@ -431,59 +528,93 @@ export class DealsService {
       ACTIVE_CAR_STATUSES.includes(updateDealDto.status) &&
       RELEASE_CAR_STATUSES.includes(deal.status);
 
-    if (shouldReleaseCar) {
-      return this.prisma.$transaction(async (tx) => {
-        const updatedDeal = await tx.deal.update({
-          where: { id },
-          data: updateDealDto,
-          include: {
-            client: { select: { id: true, firstName: true, lastName: true } },
-            investor: { select: { id: true, name: true } },
-            car: { select: { id: true, make: true, model: true, vin: true } },
-          },
+    const includeRelations = {
+      client: { select: { id: true, firstName: true, lastName: true } },
+      dealInvestors: {
+        include: {
+          investor: { select: { id: true, lastName: true, firstName: true } },
+        },
+      },
+      car: { select: { id: true, make: true, model: true, vin: true } },
+    };
+
+    const processDealInvestors = async (tx: Prisma.TransactionClient) => {
+      if (incomingInvestors && Array.isArray(incomingInvestors)) {
+        const currentInvestors = await tx.dealInvestor.findMany({
+          where: { dealId: id },
+          select: { id: true, investorId: true },
         });
 
+        const incomingIds = incomingInvestors.map((inv) => inv.investorId);
+
+        const toDelete = currentInvestors.filter(
+          (c) => !incomingIds.includes(c.investorId),
+        );
+        if (toDelete.length > 0) {
+          await tx.dealInvestor.deleteMany({
+            where: { id: { in: toDelete.map((c) => c.id) } },
+          });
+        }
+
+        for (const inv of incomingInvestors) {
+          const existing = currentInvestors.find(
+            (c) => c.investorId === inv.investorId,
+          );
+
+          const investorData = {
+            investorTotalAmount: inv.investorTotalAmount,
+            investorFirstPaymentDate: inv.investorFirstPaymentDate
+              ? new Date(inv.investorFirstPaymentDate)
+              : null,
+          };
+
+          if (existing) {
+            await tx.dealInvestor.update({
+              where: { id: existing.id },
+              data: investorData,
+            });
+          } else {
+            await tx.dealInvestor.create({
+              data: {
+                dealId: id,
+                investorId: inv.investorId,
+                ...investorData,
+              },
+            });
+          }
+        }
+      }
+    };
+
+    if (shouldReleaseCar) {
+      return this.prisma.$transaction(async (tx) => {
+        await tx.deal.update({ where: { id }, data });
+        await processDealInvestors(tx);
         await tx.car.update({
           where: { id: deal.carId },
           data: { status: CarStatus.IN_STOCK, clientId: null },
         });
-
-        return updatedDeal;
+        return tx.deal.findUnique({ where: { id }, include: includeRelations });
       });
     }
 
     if (shouldRestoreCar) {
       return this.prisma.$transaction(async (tx) => {
-        const updatedDeal = await tx.deal.update({
-          where: { id },
-          data: updateDealDto,
-          include: {
-            client: { select: { id: true, firstName: true, lastName: true } },
-            investor: { select: { id: true, name: true } },
-            car: { select: { id: true, make: true, model: true, vin: true } },
-          },
-        });
-
+        await tx.deal.update({ where: { id }, data });
+        await processDealInvestors(tx);
         await tx.car.update({
           where: { id: deal.carId },
           data: { status: CarStatus.IN_WORK, clientId: deal.clientId },
         });
-
-        return updatedDeal;
+        return tx.deal.findUnique({ where: { id }, include: includeRelations });
       });
     }
 
-    const updatedDeal = await this.prisma.deal.update({
-      where: { id },
-      data: updateDealDto,
-      include: {
-        client: { select: { id: true, firstName: true, lastName: true } },
-        investor: { select: { id: true, name: true } },
-        car: { select: { id: true, make: true, model: true, vin: true } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.deal.update({ where: { id }, data });
+      await processDealInvestors(tx);
+      return tx.deal.findUnique({ where: { id }, include: includeRelations });
     });
-
-    return updatedDeal;
   }
 
   async remove(id: string) {
@@ -531,12 +662,14 @@ export class DealsService {
         orderBy: { lastName: 'asc' },
       }),
       this.prisma.investor.findMany({
-        where: { deals: { some: where } },
+        where: { dealInvestors: { some: { deal: where } } },
         select: {
           id: true,
-          name: true,
+          lastName: true,
+          firstName: true,
+          middleName: true,
         },
-        orderBy: { name: 'asc' },
+        orderBy: { lastName: 'asc' },
       }),
     ]);
 
@@ -767,7 +900,9 @@ export class DealsService {
       where: { id: investorId },
       select: {
         id: true,
-        name: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
       },
     });
 
@@ -775,146 +910,149 @@ export class DealsService {
       throw new NotFoundException('Инвестор не найден');
     }
 
-    const deals = await this.prisma.deal.findMany({
+    const dealInvestors = await this.prisma.dealInvestor.findMany({
       where: { investorId },
       include: {
-        payments: {
-          where: { direction: PaymentDirection.COMPANY_TO_INVESTOR },
-          orderBy: { paymentDate: 'asc' },
+        deal: {
+          include: {
+            payments: {
+              where: {
+                direction: PaymentDirection.COMPANY_TO_INVESTOR,
+                investorId,
+              },
+              orderBy: { paymentDate: 'asc' },
+            },
+          },
         },
       },
-      orderBy: { startDate: 'desc' },
+      orderBy: { createdAt: 'desc' },
     });
 
     const now = new Date();
     now.setUTCHours(0, 0, 0, 0);
 
-    const schedules: InvestorPaymentScheduleDto[] = deals.map((deal) => {
-      const baseDate = deal.investorFirstPaymentDate
-        ? new Date(deal.investorFirstPaymentDate)
-        : new Date(deal.startDate);
+    const investorName = [
+      investor.lastName,
+      investor.firstName,
+      investor.middleName,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
-      baseDate.setUTCHours(0, 0, 0, 0);
-
-      const monthlyPayment = Math.round(
-        Number(deal.investorTotalAmount) / deal.term,
-      );
-
-      const monthToPayment = new Map<number, (typeof deal.payments)[0]>();
-      const sortedPayments = [...deal.payments].sort(
-        (a, b) =>
-          new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime(),
-      );
-
-      for (const payment of sortedPayments) {
-        const paymentDate = new Date(payment.paymentDate);
-        paymentDate.setUTCHours(0, 0, 0, 0);
-
-        let targetMonth = 1;
-        let minDiff = Infinity;
-
-        for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
-          const dueDate = addMonthsSafe(baseDate, monthIndex);
-          dueDate.setUTCHours(0, 0, 0, 0);
-
-          const diff = Math.abs(paymentDate.getTime() - dueDate.getTime());
-
-          if (diff < minDiff && !monthToPayment.has(monthIndex + 1)) {
-            minDiff = diff;
-            targetMonth = monthIndex + 1;
-          }
-        }
-
-        monthToPayment.set(targetMonth, payment);
-      }
-
-      const payments: InvestorPaymentScheduleItem[] = [];
-
-      for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
-        const month = monthIndex + 1;
-        const dueDate = addMonthsSafe(baseDate, monthIndex);
-        dueDate.setUTCHours(0, 0, 0, 0);
-
-        const actualPayment = monthToPayment.get(month);
-
-        let status: 'paid' | 'pending' | 'overdue';
-        let paymentId: string | undefined;
-        let paidAt: Date | undefined;
-        let amount: number;
-
-        if (actualPayment) {
-          status = 'paid';
-          paymentId = actualPayment.id;
-          paidAt = new Date(actualPayment.paymentDate);
-          amount = Number(actualPayment.amount);
-        } else {
-          amount = monthlyPayment;
-
-          if (
-            deal.status === DealStatus.COMPLETED ||
-            deal.status === DealStatus.CANCELLED ||
-            deal.status === DealStatus.TERMINATED
-          ) {
-            status = 'pending';
-          } else {
-            const daysUntilDue = Math.floor(
-              (dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-            );
-            status = daysUntilDue < 0 ? 'overdue' : 'pending';
-          }
-        }
-
-        payments.push({
-          id: deal.id,
-          month,
-          dueDate,
-          status,
-          paymentId,
-          paidAt,
-          amount,
-        });
-      }
-
-      return {
-        dealId: deal.id,
-        dealStatus: deal.status,
-        dealContractNumber: deal.contractNumber,
-        investorName: investor.name,
-        monthlyPayment,
-        term: deal.term,
-        startDate: deal.startDate,
-        endDate: deal.endDate,
-        payments,
-      };
-    });
+    const schedules = dealInvestors.map((di) =>
+      this.buildInvestorSchedule(
+        di.deal,
+        investor,
+        Number(di.investorTotalAmount),
+        di.investorFirstPaymentDate,
+        di.deal.payments,
+        now,
+      ),
+    );
 
     return {
       investorId: investor.id,
-      investorName: investor.name,
+      investorName,
       schedules,
     };
   }
 
+  async getDealInvestorSchedules(
+    dealId: string,
+  ): Promise<InvestorPaymentSchedulesDto[]> {
+    const deal = await this.prisma.deal.findUnique({
+      where: { id: dealId },
+      include: {
+        dealInvestors: {
+          include: {
+            investor: {
+              select: {
+                id: true,
+                lastName: true,
+                firstName: true,
+                middleName: true,
+              },
+            },
+          },
+        },
+        payments: {
+          where: { direction: PaymentDirection.COMPANY_TO_INVESTOR },
+          orderBy: { paymentDate: 'asc' },
+        },
+      },
+    });
+
+    if (!deal) {
+      throw new NotFoundException('Сделка не найдена');
+    }
+
+    const now = new Date();
+    now.setUTCHours(0, 0, 0, 0);
+
+    const paymentsByInvestor = new Map<
+      string,
+      (typeof deal.payments)[number][]
+    >();
+
+    for (const payment of deal.payments) {
+      if (payment.investorId) {
+        const existing = paymentsByInvestor.get(payment.investorId);
+        if (existing) {
+          existing.push(payment);
+        } else {
+          paymentsByInvestor.set(payment.investorId, [payment]);
+        }
+      }
+    }
+
+    return deal.dealInvestors.map((di) => ({
+      investorId: di.investor.id,
+      investorName: [
+        di.investor.lastName,
+        di.investor.firstName,
+        di.investor.middleName,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      schedules: [
+        this.buildInvestorSchedule(
+          deal,
+          di.investor,
+          Number(di.investorTotalAmount),
+          di.investorFirstPaymentDate,
+          paymentsByInvestor.get(di.investorId) || [],
+          now,
+        ),
+      ],
+    }));
+  }
+
   async getOverdueInvestorPayments(): Promise<OverdueInvestorPaymentDto[]> {
-    const deals = await this.prisma.deal.findMany({
+    const dealInvestors = await this.prisma.dealInvestor.findMany({
       where: {
-        status: DealStatus.ACTIVE,
+        deal: { status: DealStatus.ACTIVE },
       },
       include: {
         investor: {
           select: {
             id: true,
-            name: true,
+            lastName: true,
+            firstName: true,
+            middleName: true,
             contactPerson: true,
             phone: true,
           },
         },
-        payments: {
-          where: {
-            direction: PaymentDirection.COMPANY_TO_INVESTOR,
-          },
-          orderBy: {
-            paymentDate: 'asc',
+        deal: {
+          include: {
+            payments: {
+              where: {
+                direction: PaymentDirection.COMPANY_TO_INVESTOR,
+              },
+              orderBy: {
+                paymentDate: 'asc',
+              },
+            },
           },
         },
       },
@@ -926,8 +1064,14 @@ export class DealsService {
     const MS_PER_DAY = 1000 * 60 * 60 * 24;
     const overdueList: OverdueInvestorPaymentDto[] = [];
 
-    for (const deal of deals) {
-      const paidCount = deal.payments.length;
+    for (const di of dealInvestors) {
+      const deal = di.deal;
+
+      const investorPayments = deal.payments.filter(
+        (p) => p.investorId === di.investorId,
+      );
+
+      const paidCount = investorPayments.length;
 
       if (paidCount >= deal.term) {
         continue;
@@ -935,8 +1079,8 @@ export class DealsService {
 
       const currentMonth = paidCount + 1;
 
-      const baseDate = deal.investorFirstPaymentDate
-        ? new Date(deal.investorFirstPaymentDate)
+      const baseDate = di.investorFirstPaymentDate
+        ? new Date(di.investorFirstPaymentDate)
         : new Date(deal.startDate);
 
       baseDate.setHours(0, 0, 0, 0);
@@ -959,17 +1103,23 @@ export class DealsService {
         continue;
       }
 
+      const investorName = [
+        di.investor.lastName,
+        di.investor.firstName,
+        di.investor.middleName,
+      ]
+        .filter(Boolean)
+        .join(' ');
+
       overdueList.push({
         dealId: deal.id,
         dealContractNumber: deal.contractNumber,
-        investorId: deal.investor.id,
-        investorName: deal.investor.name,
-        investorContactPerson: deal.investor.contactPerson,
-        investorPhone: deal.investor.phone,
+        investorId: di.investor.id,
+        investorName,
+        investorContactPerson: di.investor.contactPerson,
+        investorPhone: di.investor.phone,
         nextPaymentDate: expectedDate,
-        monthlyPayment: Math.round(
-          Number(deal.investorTotalAmount) / deal.term,
-        ),
+        monthlyPayment: Math.round(Number(di.investorTotalAmount) / deal.term),
         status,
         daysUntilDue,
         currentMonth,
@@ -977,5 +1127,134 @@ export class DealsService {
     }
 
     return overdueList.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+  }
+
+  private buildInvestorSchedule(
+    deal: {
+      id: string;
+      status: DealStatus;
+      contractNumber: string;
+      startDate: Date;
+      endDate: Date;
+      term: number;
+      payments: {
+        id: string;
+        amount: Prisma.Decimal;
+        paymentDate: Date;
+      }[];
+    },
+    investor: {
+      id: string;
+      lastName: string;
+      firstName: string;
+      middleName: string | null;
+    },
+    investorTotalAmount: number,
+    investorFirstPaymentDate: Date | null,
+    payments: (typeof deal.payments)[number][],
+    now: Date,
+  ): InvestorPaymentScheduleDto {
+    const baseDate = investorFirstPaymentDate
+      ? new Date(investorFirstPaymentDate)
+      : new Date(deal.startDate);
+
+    baseDate.setUTCHours(0, 0, 0, 0);
+
+    const monthlyPayment = Math.round(investorTotalAmount / deal.term);
+
+    const monthToPayment = new Map<number, (typeof payments)[number]>();
+    const sortedPayments = [...payments].sort(
+      (a, b) =>
+        new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime(),
+    );
+
+    for (const payment of sortedPayments) {
+      const paymentDate = new Date(payment.paymentDate);
+      paymentDate.setUTCHours(0, 0, 0, 0);
+
+      let targetMonth = 1;
+      let minDiff = Infinity;
+
+      for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+        const dueDate = addMonthsSafe(baseDate, monthIndex);
+        dueDate.setUTCHours(0, 0, 0, 0);
+
+        const diff = Math.abs(paymentDate.getTime() - dueDate.getTime());
+
+        if (diff < minDiff && !monthToPayment.has(monthIndex + 1)) {
+          minDiff = diff;
+          targetMonth = monthIndex + 1;
+        }
+      }
+
+      monthToPayment.set(targetMonth, payment);
+    }
+
+    const schedulePayments: InvestorPaymentScheduleItem[] = [];
+
+    for (let monthIndex = 0; monthIndex < deal.term; monthIndex++) {
+      const month = monthIndex + 1;
+      const dueDate = addMonthsSafe(baseDate, monthIndex);
+      dueDate.setUTCHours(0, 0, 0, 0);
+
+      const actualPayment = monthToPayment.get(month);
+
+      let status: 'paid' | 'pending' | 'overdue';
+      let paymentId: string | undefined;
+      let paidAt: Date | undefined;
+      let amount: number;
+
+      if (actualPayment) {
+        status = 'paid';
+        paymentId = actualPayment.id;
+        paidAt = new Date(actualPayment.paymentDate);
+        amount = Number(actualPayment.amount);
+      } else {
+        amount = monthlyPayment;
+
+        if (
+          deal.status === DealStatus.COMPLETED ||
+          deal.status === DealStatus.CANCELLED ||
+          deal.status === DealStatus.TERMINATED
+        ) {
+          status = 'pending';
+        } else {
+          const daysUntilDue = Math.floor(
+            (dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
+          );
+          status = daysUntilDue < 0 ? 'overdue' : 'pending';
+        }
+      }
+
+      schedulePayments.push({
+        id: deal.id,
+        month,
+        dueDate,
+        status,
+        paymentId,
+        paidAt,
+        amount,
+      });
+    }
+
+    const investorName = [
+      investor.lastName,
+      investor.firstName,
+      investor.middleName,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return {
+      dealId: deal.id,
+      dealStatus: deal.status,
+      dealContractNumber: deal.contractNumber,
+      investorName,
+      monthlyPayment,
+      term: deal.term,
+      startDate: deal.startDate,
+      endDate: deal.endDate,
+      payments: schedulePayments,
+    };
   }
 }

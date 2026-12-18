@@ -109,7 +109,6 @@ export class CarsService {
             monthlyPayment: true,
             finalCarPrice: true,
             clientTotalAmount: true,
-            investorTotalAmount: true,
             status: true,
             createdAt: true,
           },

@@ -1,17 +1,19 @@
 import {
   IsString,
   IsOptional,
-  IsEnum,
-  IsNumber,
   IsDateString,
-  IsInt,
+  IsEnum,
   IsArray,
+  IsNumber,
+  Min,
   MinLength,
   MaxLength,
-  Min,
+  ValidateNested,
+  ArrayMinSize,
 } from 'class-validator';
-import { DealStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
+import { DealStatus } from '@prisma/client';
+import { DealInvestorItemDto } from './deal-investor.dto';
 
 export class CreateDealDto {
   @IsString()
@@ -26,54 +28,45 @@ export class CreateDealDto {
   endDate!: string;
 
   @Type(() => Number)
-  @IsInt({ message: 'Срок должен быть целым числом' })
-  @Min(1, { message: 'Срок должен быть >= 1 месяца' })
+  @IsNumber({}, { message: 'Срок должен быть числом' })
+  @Min(1, { message: 'Срок должен быть >= 1' })
   term!: number;
 
   @Type(() => Number)
   @IsNumber({}, { message: 'Первый взнос должен быть числом' })
-  @Min(0, { message: 'Первый взнос должен быть >= 0' })
+  @Min(0, { message: 'Первый взнос не может быть отрицательным' })
   firstPayment!: number;
 
   @Type(() => Number)
-  @IsNumber({}, { message: 'Ежемесячный платёж должен быть числом' })
-  @Min(0, { message: 'Ежемесячный платёж должен быть >= 0' })
+  @IsNumber({}, { message: 'Ежемесячный платеж должен быть числом' })
+  @Min(0, { message: 'Ежемесячный платеж не может быть отрицательным' })
   monthlyPayment!: number;
 
   @Type(() => Number)
   @IsNumber({}, { message: 'Итоговая цена машины должна быть числом' })
-  @Min(0, { message: 'Итоговая цена машины должна быть >= 0' })
+  @Min(0, { message: 'Итоговая цена машины не может быть отрицательной' })
   finalCarPrice!: number;
 
   @Type(() => Number)
   @IsNumber({}, { message: 'Итоговая сумма клиента должна быть числом' })
-  @Min(0, { message: 'Итоговая сумма клиента должна быть >= 0' })
+  @Min(0, { message: 'Итоговая сумма клиента не может быть отрицательной' })
   clientTotalAmount!: number;
 
-  @Type(() => Number)
-  @IsNumber({}, { message: 'Итоговая сумма инвестора должна быть числом' })
-  @Min(0, { message: 'Итоговая сумма инвестора должна быть >= 0' })
-  investorTotalAmount!: number;
-
   @IsOptional()
-  @IsDateString()
-  investorFirstPaymentDate?: string;
-
-  @IsOptional()
-  @IsEnum(DealStatus, {
-    message:
-      'Статус должен быть DRAFT, ACTIVE, COMPLETED, CANCELLED или TERMINATED',
-  })
+  @IsEnum(DealStatus, { message: 'Недопустимый статус' })
   status?: DealStatus;
 
-  @IsString({ message: 'clientId обязателен' })
+  @IsString()
   clientId!: string;
-
-  @IsString({ message: 'investorId обязателен' })
-  investorId!: string;
 
   @IsString()
   carId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Должен быть хотя бы один инвестор' })
+  @ValidateNested({ each: true })
+  @Type(() => DealInvestorItemDto)
+  investors!: DealInvestorItemDto[];
 
   @IsOptional()
   @IsString()
@@ -85,11 +78,11 @@ export class CreateDealDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(2000, { message: 'Комментарий не должен превышать 2000 символов' })
+  @MaxLength(2000)
   comments?: string;
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true, message: 'Каждая заметка должна быть строкой' })
+  @IsString({ each: true })
   notes?: string[];
 }

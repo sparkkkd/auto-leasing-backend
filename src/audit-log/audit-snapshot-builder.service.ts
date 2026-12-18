@@ -88,9 +88,8 @@ export class AuditSnapshotBuilder {
               monthlyPayment: true,
               finalCarPrice: true,
               clientTotalAmount: true,
-              investorTotalAmount: true,
               clientId: true,
-              investorId: true,
+              dealInvestors: true,
               carId: true,
               comments: true,
               notes: true,
@@ -103,7 +102,6 @@ export class AuditSnapshotBuilder {
             monthlyPayment: Number(deal.monthlyPayment),
             finalCarPrice: Number(deal.finalCarPrice),
             clientTotalAmount: Number(deal.clientTotalAmount),
-            investorTotalAmount: Number(deal.investorTotalAmount),
           };
         }
         case 'CLIENT': {
@@ -126,7 +124,9 @@ export class AuditSnapshotBuilder {
           return await this.prisma.investor.findUnique({
             where: { id: entityId },
             select: {
-              name: true,
+              firstName: true,
+              lastName: true,
+              middleName: true,
               type: true,
               contactPerson: true,
               phone: true,

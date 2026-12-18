@@ -34,6 +34,12 @@ export class DealsController {
     return this.dealsService.getActiveParties();
   }
 
+  @Get(':id/investor-schedules')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
+  getDealInvestorSchedules(@Param('id') id: string) {
+    return this.dealsService.getDealInvestorSchedules(id);
+  }
+
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @Get('overdue-investor-payments')
   getOverdueInvestorPayments(): Promise<OverdueInvestorPaymentDto[]> {

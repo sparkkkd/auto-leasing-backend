@@ -3,7 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { PaymentDirection, Prisma } from '@prisma/client';
 import { CreatePaymentDto, UpdatePaymentDto, FindAllPaymentsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
@@ -16,13 +16,25 @@ export class PaymentsService {
   async findAll(
     query: FindAllPaymentsDto,
   ): Promise<PaginatedResponse<PaymentsListResponse>> {
-    const { dealId, direction, dateFrom, dateTo, page = 1, limit = 20 } = query;
+    const {
+      dealId,
+      investorId,
+      direction,
+      dateFrom,
+      dateTo,
+      page = 1,
+      limit = 20,
+    } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.PaymentWhereInput = {};
 
     if (dealId) {
       where.dealId = dealId;
+    }
+
+    if (investorId) {
+      where.investorId = investorId;
     }
 
     if (direction) {
@@ -50,8 +62,8 @@ export class PaymentsService {
           direction: true,
           amount: true,
           paymentDate: true,
+          investorId: true,
           comments: true,
-
           createdAt: true,
 
           deal: {
@@ -68,11 +80,17 @@ export class PaymentsService {
                 },
               },
 
-              investor: {
+              dealInvestors: {
                 select: {
-                  id: true,
-                  name: true,
-                  type: true,
+                  investor: {
+                    select: {
+                      id: true,
+                      lastName: true,
+                      firstName: true,
+                      middleName: true,
+                      type: true,
+                    },
+                  },
                 },
               },
 
@@ -87,6 +105,16 @@ export class PaymentsService {
                   vin: true,
                 },
               },
+            },
+          },
+
+          investor: {
+            select: {
+              id: true,
+              lastName: true,
+              firstName: true,
+              middleName: true,
+              type: true,
             },
           },
         },
@@ -113,7 +141,7 @@ export class PaymentsService {
         paymentDate: true,
         comments: true,
         notes: true,
-
+        investorId: true,
         createdAt: true,
         updatedAt: true,
 
@@ -135,11 +163,17 @@ export class PaymentsService {
               },
             },
 
-            investor: {
+            dealInvestors: {
               select: {
-                id: true,
-                name: true,
-                type: true,
+                investor: {
+                  select: {
+                    id: true,
+                    lastName: true,
+                    firstName: true,
+                    middleName: true,
+                    type: true,
+                  },
+                },
               },
             },
 
@@ -160,6 +194,20 @@ export class PaymentsService {
             },
           },
         },
+
+        investor: {
+          select: {
+            id: true,
+            lastName: true,
+            firstName: true,
+            middleName: true,
+            type: true,
+            contactPerson: true,
+            phone: true,
+            bankDetails: true,
+          },
+        },
+
         documents: {
           select: {
             id: true,
@@ -185,10 +233,45 @@ export class PaymentsService {
   async create(createPaymentDto: CreatePaymentDto) {
     const deal = await this.prisma.deal.findUnique({
       where: { id: createPaymentDto.dealId },
+      include: {
+        dealInvestors: {
+          select: { investorId: true },
+        },
+      },
     });
 
     if (!deal) {
       throw new NotFoundException('Сделка не найдена');
+    }
+
+    if (
+      createPaymentDto.direction === PaymentDirection.COMPANY_TO_INVESTOR &&
+      !createPaymentDto.investorId
+    ) {
+      throw new BadRequestException(
+        'Для платежей инвестору необходимо указать инвестора',
+      );
+    }
+
+    if (createPaymentDto.investorId) {
+      const isInvestorInDeal = deal.dealInvestors.some(
+        (di) => di.investorId === createPaymentDto.investorId,
+      );
+
+      if (!isInvestorInDeal) {
+        throw new BadRequestException(
+          'Указанный инвестор не участвует в данной сделке',
+        );
+      }
+    }
+
+    if (
+      createPaymentDto.direction === PaymentDirection.CLIENT_TO_COMPANY &&
+      createPaymentDto.investorId
+    ) {
+      throw new BadRequestException(
+        'Для платежей клиента нельзя указывать инвестора',
+      );
     }
 
     const payment = await this.prisma.payment.create({
@@ -197,6 +280,7 @@ export class PaymentsService {
         direction: createPaymentDto.direction,
         amount: createPaymentDto.amount,
         paymentDate: new Date(createPaymentDto.paymentDate),
+        investorId: createPaymentDto.investorId || null,
         comments: createPaymentDto.comments,
         notes: createPaymentDto.notes,
       },
@@ -206,7 +290,20 @@ export class PaymentsService {
             id: true,
             contractNumber: true,
             client: { select: { firstName: true, lastName: true } },
-            investor: { select: { name: true } },
+            dealInvestors: {
+              include: {
+                investor: {
+                  select: { id: true, lastName: true, firstName: true },
+                },
+              },
+            },
+          },
+        },
+        investor: {
+          select: {
+            id: true,
+            lastName: true,
+            firstName: true,
           },
         },
       },
@@ -221,16 +318,59 @@ export class PaymentsService {
   async update(id: string, updatePaymentDto: UpdatePaymentDto) {
     const payment = await this.prisma.payment.findUnique({
       where: { id },
+      include: {
+        deal: {
+          include: {
+            dealInvestors: {
+              select: { investorId: true },
+            },
+          },
+        },
+      },
     });
 
     if (!payment) {
       throw new NotFoundException('Платеж не найден');
     }
 
+    if (
+      updatePaymentDto.direction === PaymentDirection.COMPANY_TO_INVESTOR &&
+      !updatePaymentDto.investorId
+    ) {
+      throw new BadRequestException(
+        'Для платежей инвестору необходимо указать инвестора',
+      );
+    }
+
+    if (updatePaymentDto.investorId) {
+      const isInvestorInDeal = payment.deal.dealInvestors.some(
+        (di) => di.investorId === updatePaymentDto.investorId,
+      );
+
+      if (!isInvestorInDeal) {
+        throw new BadRequestException(
+          'Указанный инвестор не участвует в данной сделке',
+        );
+      }
+    }
+
+    if (
+      updatePaymentDto.direction === PaymentDirection.CLIENT_TO_COMPANY &&
+      updatePaymentDto.investorId
+    ) {
+      throw new BadRequestException(
+        'Для платежей клиента нельзя указывать инвестора',
+      );
+    }
+
     const updatedPayment = await this.prisma.payment.update({
       where: { id },
       data: {
         ...updatePaymentDto,
+        investorId:
+          updatePaymentDto.investorId !== undefined
+            ? updatePaymentDto.investorId
+            : null,
         paymentDate: updatePaymentDto.paymentDate
           ? new Date(updatePaymentDto.paymentDate)
           : undefined,
@@ -241,8 +381,39 @@ export class PaymentsService {
             id: true,
             contractNumber: true,
             client: { select: { firstName: true, lastName: true } },
-            investor: { select: { name: true } },
+            dealInvestors: {
+              include: {
+                investor: {
+                  select: { id: true, lastName: true, firstName: true },
+                },
+              },
+            },
           },
+        },
+
+        investor: {
+          select: {
+            id: true,
+            lastName: true,
+            firstName: true,
+            middleName: true,
+            type: true,
+            contactPerson: true,
+            phone: true,
+            bankDetails: true,
+          },
+        },
+        documents: {
+          select: {
+            id: true,
+            originalName: true,
+            type: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            comments: true,
+          },
+          orderBy: { createdAt: 'desc' },
         },
       },
     });

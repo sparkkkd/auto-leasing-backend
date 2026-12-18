@@ -5,6 +5,7 @@ import {
   PaymentDirection,
   Prisma,
 } from '@prisma/client';
+import { Decimal } from '@prisma/client/runtime/library';
 import { Document } from 'src/documents/types';
 
 export interface DealsListResponse {
@@ -16,7 +17,6 @@ export interface DealsListResponse {
   monthlyPayment: Prisma.Decimal;
   finalCarPrice: Prisma.Decimal;
   clientTotalAmount: Prisma.Decimal;
-  investorTotalAmount: Prisma.Decimal;
   status: DealStatus;
   createdAt: Date;
 
@@ -27,11 +27,16 @@ export interface DealsListResponse {
     phone: string;
   };
 
-  investor: {
-    id: string;
-    name: string;
-    type: InvestorType;
-  };
+  dealInvestors: {
+    investorTotalAmount: Prisma.Decimal;
+    investor: {
+      id: string;
+      lastName: string;
+      firstName: string;
+      middleName: string;
+      type: InvestorType;
+    };
+  }[];
 
   car: {
     id: string;
@@ -58,7 +63,6 @@ export interface DealResponse {
   monthlyPayment: Prisma.Decimal;
   finalCarPrice: Prisma.Decimal;
   clientTotalAmount: number;
-  investorTotalAmount: number;
 
   status: DealStatus;
   comments: string | null;
@@ -92,15 +96,22 @@ export interface DealResponse {
     sellingPrice: Prisma.Decimal;
   };
 
-  investor: {
+  dealInvestors: {
     id: string;
-    name: string;
-    type: InvestorType;
-    contactPerson: string | null;
-    phone: string | null;
-    bankDetails: string | null;
-    comments: string | null;
-  };
+    investorTotalAmount: Decimal;
+    investorFirstPaymentDate: Date | null;
+    investor: {
+      id: string;
+      lastName: string;
+      firstName: string;
+      middleName: string;
+      type: InvestorType;
+      contactPerson: string | null;
+      phone: string | null;
+      bankDetails: string | null;
+      comments: string | null;
+    };
+  }[];
 
   payments: {
     id: string;
@@ -120,7 +131,13 @@ export interface DealResponse {
   documents: Document[];
 
   clientRemaining: number;
-  investorRemaining: number;
+  investorsRemaining: {
+    investorId: string;
+    investorName: string;
+    totalAmount: number;
+    paid: number;
+    remaining: number;
+  }[];
   clientPaid: number;
   investorPaid: number;
 

@@ -1,4 +1,4 @@
-import { InvestorType, PaymentDirection, Prisma } from '@prisma/client';
+import { PaymentDirection, Prisma } from '@prisma/client';
 import { Document } from 'src/documents/types';
 
 export interface PaymentsListResponse {
@@ -16,12 +16,6 @@ export interface PaymentsListResponse {
       firstName: string;
       lastName: string;
       middleName: string | null;
-    };
-
-    investor: {
-      id: string;
-      name: string;
-      type: InvestorType;
     };
 
     car: {
@@ -59,12 +53,6 @@ export interface PaymentResponse {
       phone: string | null;
       email: string | null;
       comments: string | null;
-    };
-
-    investor: {
-      id: string;
-      name: string;
-      type: InvestorType;
     };
 
     car: {

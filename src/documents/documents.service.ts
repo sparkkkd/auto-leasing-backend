@@ -156,7 +156,9 @@ export class DocumentsService {
           investor: {
             select: {
               id: true,
-              name: true,
+              firstName: true,
+              lastName: true,
+              middleName: true,
             },
           },
 
@@ -232,7 +234,9 @@ export class DocumentsService {
         investor: {
           select: {
             id: true,
-            name: true,
+            lastName: true,
+            middleName: true,
+            firstName: true,
           },
         },
       },
@@ -371,7 +375,14 @@ export class DocumentsService {
             middleName: true,
           },
         },
-        investor: { select: { id: true, name: true } },
+        investor: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            middleName: true,
+          },
+        },
         payment: {
           select: { id: true, deal: { select: { contractNumber: true } } },
         },
