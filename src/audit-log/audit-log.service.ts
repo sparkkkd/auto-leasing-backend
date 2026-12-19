@@ -273,6 +273,179 @@ export class AuditLogService {
     }
   }
 
+  async resolveEntityNames(
+    idsByField: Record<string, string[]>,
+  ): Promise<Record<string, Record<string, string>>> {
+    const result: Record<string, Record<string, string>> = {};
+
+    const fieldResolvers: Record<
+      string,
+      (ids: string[]) => Promise<Record<string, string>>
+    > = {
+      carId: async (ids) => {
+        const cars = await this.prisma.car.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            make: true,
+            model: true,
+            year: true,
+            licensePlate: true,
+          },
+        });
+        return cars.reduce(
+          (acc, car) => {
+            const parts = [car.make, car.model, String(car.year)].filter(
+              Boolean,
+            );
+            const name = parts.join(' ');
+            acc[car.id] = car.licensePlate
+              ? `${name} (${car.licensePlate})`
+              : name;
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      clientId: async (ids) => {
+        const clients = await this.prisma.client.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            middleName: true,
+          },
+        });
+        return clients.reduce(
+          (acc, client) => {
+            acc[client.id] = [
+              client.lastName,
+              client.firstName,
+              client.middleName,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      investorId: async (ids) => {
+        const investors = await this.prisma.investor.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            middleName: true,
+          },
+        });
+        return investors.reduce(
+          (acc, investor) => {
+            acc[investor.id] = [
+              investor.lastName,
+              investor.firstName,
+              investor.middleName,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      investors: async (ids) => {
+        const investors = await this.prisma.investor.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            middleName: true,
+          },
+        });
+
+        return investors.reduce(
+          (acc, investor) => {
+            acc[investor.id] = [
+              investor.lastName,
+              investor.firstName,
+              investor.middleName,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      dealId: async (ids) => {
+        const deals = await this.prisma.deal.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, contractNumber: true },
+        });
+        return deals.reduce(
+          (acc, deal) => {
+            acc[deal.id] = deal.contractNumber;
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      paymentId: async (ids) => {
+        const payments = await this.prisma.payment.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            amount: true,
+            deal: { select: { contractNumber: true } },
+          },
+        });
+        return payments.reduce(
+          (acc, payment) => {
+            const amount = Number(payment.amount).toLocaleString('ru-RU');
+            acc[payment.id] = payment.deal?.contractNumber
+              ? `${amount} ₽ (${payment.deal.contractNumber})`
+              : `${amount} ₽`;
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+
+      userId: async (ids) => {
+        const users = await this.prisma.user.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, login: true, name: true },
+        });
+        return users.reduce(
+          (acc, user) => {
+            acc[user.id] = user.name || user.login;
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
+      },
+    };
+
+    for (const [fieldName, ids] of Object.entries(idsByField)) {
+      if (ids.length === 0) continue;
+
+      const resolver = fieldResolvers[fieldName];
+      if (resolver) {
+        result[fieldName] = await resolver(ids);
+      }
+    }
+
+    return result;
+  }
+
   hasChanged(oldValue: unknown, newValue: unknown): boolean {
     return this.normalize(oldValue) !== this.normalize(newValue);
   }

@@ -494,13 +494,13 @@ export class DealsService {
           clientTotalAmount: this.auditLogService.formatDecimal(
             deal.clientTotalAmount,
           ),
+          carId: deal.carId,
           status: deal.status,
-          client: `${deal.client.lastName} ${deal.client.firstName}`,
-          investors: this.auditLogService.formatArray(
-            deal.dealInvestors,
-            (di) =>
-              `${di.investor.lastName} ${di.investor.firstName} ${di.investor.middleName} (${this.auditLogService.formatDecimal(di.investorTotalAmount).toLocaleString('ru-RU')} ₽)`,
-          ),
+          clientId: deal.clientId,
+          investors: deal.dealInvestors.map((di) => ({
+            investorId: di.investor.id,
+            amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+          })),
         },
       },
       summary: { contractNumber: deal.contractNumber },
@@ -808,8 +808,9 @@ export class DealsService {
     });
 
     const now = new Date();
-    now.setHours(0, 0, 0, 0);
-
+    const todayUTC = new Date(
+      Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
+    );
     const MS_PER_DAY = 1000 * 60 * 60 * 24;
     const overdueList: OverduePaymentDto[] = [];
 
@@ -822,12 +823,16 @@ export class DealsService {
 
       const currentMonth = paidCount + 1;
 
-      const expectedDate = addMonthsSafe(deal.startDate, paidCount + 1);
+      const d = new Date(deal.startDate);
+      const baseDate = new Date(
+        Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()),
+      );
 
-      expectedDate.setHours(0, 0, 0, 0);
+      const expectedDate = new Date(baseDate);
+      expectedDate.setUTCMonth(expectedDate.getUTCMonth() + paidCount + 1);
 
       const daysUntilDue = Math.floor(
-        (expectedDate.getTime() - now.getTime()) / MS_PER_DAY,
+        (expectedDate.getTime() - todayUTC.getTime()) / MS_PER_DAY,
       );
 
       let status: 'warning' | 'critical' | 'overdue';
@@ -1134,9 +1139,7 @@ export class DealsService {
 
   async getOverdueInvestorPayments(): Promise<OverdueInvestorPaymentDto[]> {
     const dealInvestors = await this.prisma.dealInvestor.findMany({
-      where: {
-        deal: { status: DealStatus.ACTIVE },
-      },
+      where: { deal: { status: DealStatus.ACTIVE } },
       include: {
         investor: {
           select: {
@@ -1151,12 +1154,8 @@ export class DealsService {
         deal: {
           include: {
             payments: {
-              where: {
-                direction: PaymentDirection.COMPANY_TO_INVESTOR,
-              },
-              orderBy: {
-                paymentDate: 'asc',
-              },
+              where: { direction: PaymentDirection.COMPANY_TO_INVESTOR },
+              orderBy: { paymentDate: 'asc' },
             },
           },
         },
@@ -1164,37 +1163,34 @@ export class DealsService {
     });
 
     const now = new Date();
-    now.setHours(0, 0, 0, 0);
-
+    const todayUTC = new Date(
+      Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
+    );
     const MS_PER_DAY = 1000 * 60 * 60 * 24;
     const overdueList: OverdueInvestorPaymentDto[] = [];
 
     for (const di of dealInvestors) {
       const deal = di.deal;
-
       const investorPayments = deal.payments.filter(
         (p) => p.investorId === di.investorId,
       );
-
       const paidCount = investorPayments.length;
 
-      if (paidCount >= deal.term) {
-        continue;
-      }
+      if (paidCount >= deal.term) continue;
 
       const currentMonth = paidCount + 1;
 
-      const baseDate = di.investorFirstPaymentDate
-        ? new Date(di.investorFirstPaymentDate)
-        : new Date(deal.startDate);
+      const dateInput = di.investorFirstPaymentDate || deal.startDate;
+      const d = new Date(dateInput);
+      const baseDate = new Date(
+        Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()),
+      );
 
-      baseDate.setHours(0, 0, 0, 0);
-
-      const expectedDate = addMonthsSafe(baseDate, paidCount);
-      expectedDate.setHours(0, 0, 0, 0);
+      const expectedDate = new Date(baseDate);
+      expectedDate.setUTCMonth(expectedDate.getUTCMonth() + paidCount);
 
       const daysUntilDue = Math.floor(
-        (expectedDate.getTime() - now.getTime()) / MS_PER_DAY,
+        (expectedDate.getTime() - todayUTC.getTime()) / MS_PER_DAY,
       );
 
       let status: 'warning' | 'critical' | 'overdue';
@@ -1444,32 +1440,46 @@ export class DealsService {
     }
 
     if (dto.investors) {
-      const oldInvestorsStr = this.auditLogService.formatArray(
-        oldDeal.dealInvestors,
-        (di) => {
-          const name =
-            `${di.investor?.lastName || ''} ${di.investor?.firstName || ''}`.trim();
-          const amount = this.auditLogService
-            .formatDecimal(di.investorTotalAmount)
-            .toLocaleString('ru-RU');
-          return `${name} (${amount} ₽)`;
-        },
-      );
+      type InvestorSnapshot = {
+        investorId: string;
+        lastName: string;
+        middleName: string;
+        firstName: string;
+        amount: number;
+      };
 
-      const newInvestorsStr = this.auditLogService.formatArray(
-        newDeal.dealInvestors,
-        (di) => {
-          const name =
-            `${di.investor?.lastName || ''} ${di.investor?.firstName || ''}`.trim();
-          const amount = this.auditLogService
-            .formatDecimal(di.investorTotalAmount)
-            .toLocaleString('ru-RU');
-          return `${name} (${amount} ₽)`;
-        },
-      );
+      const oldInvestors: InvestorSnapshot[] = oldDeal.dealInvestors
+        .filter(
+          (
+            di,
+          ): di is typeof di & { investor: NonNullable<typeof di.investor> } =>
+            di.investor !== null,
+        )
+        .map((di) => ({
+          investorId: di.investor.id,
+          lastName: di.investor.lastName,
+          firstName: di.investor.firstName,
+          middleName: di.investor.middleName,
+          amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+        }));
 
-      if (oldInvestorsStr !== newInvestorsStr) {
-        changes.investors = { old: oldInvestorsStr, new: newInvestorsStr };
+      const newInvestors: InvestorSnapshot[] = newDeal.dealInvestors
+        .filter(
+          (
+            di,
+          ): di is typeof di & { investor: NonNullable<typeof di.investor> } =>
+            di.investor !== null,
+        )
+        .map((di) => ({
+          investorId: di.investor.id,
+          lastName: di.investor.lastName,
+          firstName: di.investor.firstName,
+          middleName: di.investor.middleName,
+          amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+        }));
+
+      if (JSON.stringify(oldInvestors) !== JSON.stringify(newInvestors)) {
+        changes.investors = { old: oldInvestors, new: newInvestors };
       }
     }
 

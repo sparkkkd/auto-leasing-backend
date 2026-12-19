@@ -160,6 +160,7 @@ export type DealWithInvestors = {
   dealInvestors: {
     investorTotalAmount: number | Prisma.Decimal;
     investor: {
+      id: string;
       firstName: string;
       lastName: string;
       middleName: string;

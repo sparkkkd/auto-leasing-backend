@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -45,5 +46,13 @@ export class AuditLogController {
     }
 
     return this.auditLogService.getRecent(limitNum);
+  }
+
+  @Post('resolve-entities')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
+  async resolveEntityNames(
+    @Body() body: { idsByField: Record<string, string[]> },
+  ) {
+    return this.auditLogService.resolveEntityNames(body.idsByField);
   }
 }
