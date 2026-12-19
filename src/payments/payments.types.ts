@@ -1,35 +1,31 @@
-import { PaymentDirection, Prisma } from '@prisma/client';
-import { Document } from 'src/documents/types';
+import {
+  DocumentType,
+  InvestorType,
+  PaymentDirection,
+  Prisma,
+} from '@prisma/client';
+import { Document } from 'src/documents/documents.types';
 
 export interface PaymentsListResponse {
   id: string;
   direction: PaymentDirection;
   amount: Prisma.Decimal;
   paymentDate: Date;
-  comments: string | null;
 
   deal: {
-    id: string;
     contractNumber: string;
     client: {
-      id: string;
       firstName: string;
       lastName: string;
-      middleName: string | null;
     };
-
     car: {
-      id: string;
       make: string;
       model: string;
-      color: string | null;
       year: number;
       licensePlate: string | null;
       vin: string | null;
     };
   };
-
-  createdAt: Date;
 }
 
 export interface PaymentResponse {
@@ -39,39 +35,49 @@ export interface PaymentResponse {
   paymentDate: Date;
   comments: string | null;
   notes: string[];
+  investorId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 
   deal: {
     id: string;
     contractNumber: string;
     comments: string | null;
-
     client: {
       id: string;
       firstName: string;
       lastName: string;
-      middleName: string | null;
-      phone: string | null;
-      email: string | null;
-      comments: string | null;
+      phone: string;
     };
-
     car: {
       id: string;
       make: string;
       model: string;
-      color: string | null;
       year: number;
       licensePlate: string | null;
       vin: string | null;
-      equipment: string | null;
-      showroom: string | null;
       purchasePrice: Prisma.Decimal;
       sellingPrice: Prisma.Decimal;
     };
+    dealInvestors: {
+      investor: {
+        id: string;
+        lastName: string;
+        firstName: string;
+        middleName: string | null;
+        type: InvestorType;
+      };
+    }[];
   };
 
-  documents: Omit<Document, 'expiresAt'>[];
-
-  createdAt: Date;
-  updatedAt: Date;
+  documents: {
+    id: string;
+    type: DocumentType;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    comments: string | null;
+    expiresAt: Date | null;
+  }[];
 }

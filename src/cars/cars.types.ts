@@ -6,26 +6,16 @@ export interface CarsListResponse {
   model: string;
   year: number;
   color: string | null;
-  equipment: string | null;
   licensePlate: string | null;
   vin: string | null;
-  purchasePrice: Prisma.Decimal;
   sellingPrice: Prisma.Decimal;
   status: CarStatus;
 
   client: {
-    id: string;
     firstName: string;
     lastName: string;
     middleName: string | null;
   } | null;
-
-  deals: {
-    id: string;
-    contractNumber: string;
-  }[];
-
-  createdAt: Date;
 }
 
 export interface CarResponse {
@@ -34,31 +24,19 @@ export interface CarResponse {
   model: string;
   year: number;
   color: string | null;
-  equipment: string | null;
   licensePlate: string | null;
   vin: string | null;
-  showroom: string | null;
+  equipment: string | null;
   purchasePrice: Prisma.Decimal;
   sellingPrice: Prisma.Decimal;
+  showroom: string | null;
   status: CarStatus;
   comments: string | null;
   notes: string[];
-
-  deals: {
-    id: string;
-    contractNumber: string;
-    startDate: Date;
-    endDate: Date;
-    term: number;
-    firstPayment: Prisma.Decimal;
-    monthlyPayment: Prisma.Decimal;
-    finalCarPrice: Prisma.Decimal;
-    clientTotalAmount: Prisma.Decimal;
-    status: DealStatus;
-    createdAt: Date;
-  }[];
-
   clientId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+
   client: {
     id: string;
     firstName: string;
@@ -66,28 +44,34 @@ export interface CarResponse {
     middleName: string | null;
   } | null;
 
+  deals: {
+    id: string;
+    contractNumber: string;
+    status: DealStatus;
+    startDate: Date;
+    endDate: Date;
+    monthlyPayment: Prisma.Decimal;
+    clientTotalAmount: Prisma.Decimal;
+  }[];
+
+  documents: {
+    id: string;
+    type: DocumentType;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    comments: string | null;
+    expiresAt: Date | null;
+  }[];
+
   expenses: {
     id: string;
     amount: Prisma.Decimal;
     comments: string | null;
     createdAt: Date;
     author: {
-      id: string;
       name: string;
     } | null;
   }[];
-
-  documents: {
-    id: string;
-    originalName: string;
-    type: DocumentType;
-    mimeType: string;
-    size: number;
-    createdAt: Date;
-    expiresAt: Date | null;
-    comments: string | null;
-  }[];
-
-  createdAt: Date;
-  updatedAt: Date;
 }

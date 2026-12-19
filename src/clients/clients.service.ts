@@ -90,29 +90,27 @@ export class ClientsService {
           lastName: true,
           middleName: true,
           phone: true,
-          createdAt: true,
 
           deals: {
             select: {
-              id: true,
-              contractNumber: true,
               status: true,
             },
           },
 
           cars: {
             select: {
-              id: true,
-              model: true,
               make: true,
-              color: true,
-              licensePlate: true,
-              vin: true,
-              equipment: true,
+              model: true,
             },
+            take: 1,
           },
 
-          _count: { select: { deals: true, cars: true } },
+          _count: {
+            select: {
+              cars: true,
+              deals: true,
+            },
+          },
         },
       }),
       this.prisma.client.count({ where }),
@@ -130,15 +128,41 @@ export class ClientsService {
   async findOne(id: string): Promise<ClientResponse> {
     const client = await this.prisma.client.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        middleName: true,
+        phone: true,
+        email: true,
+        passportData: true,
+        address: true,
+        comments: true,
+        notes: true,
+        createdAt: true,
+        updatedAt: true,
+
+        documents: {
+          select: {
+            id: true,
+            type: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            comments: true,
+            expiresAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+
         deals: {
           select: {
             id: true,
             contractNumber: true,
+            status: true,
             startDate: true,
             endDate: true,
-            createdAt: true,
-            status: true,
             term: true,
             monthlyPayment: true,
             car: {
@@ -146,16 +170,15 @@ export class ClientsService {
                 id: true,
                 make: true,
                 model: true,
-                color: true,
                 year: true,
-                equipment: true,
+                color: true,
                 licensePlate: true,
-                vin: true,
               },
             },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { startDate: 'desc' },
         },
+
         cars: {
           select: {
             id: true,
@@ -167,21 +190,8 @@ export class ClientsService {
             vin: true,
             equipment: true,
           },
-        },
-        documents: {
-          select: {
-            id: true,
-            originalName: true,
-            type: true,
-            mimeType: true,
-            size: true,
-            createdAt: true,
-            expiresAt: true,
-            comments: true,
-          },
           orderBy: { createdAt: 'desc' },
         },
-        _count: { select: { deals: true, cars: true } },
       },
     });
 

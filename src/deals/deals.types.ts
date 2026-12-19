@@ -5,47 +5,33 @@ import {
   PaymentDirection,
   Prisma,
 } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
-import { Document } from 'src/documents/types';
 
 export interface DealsListResponse {
   id: string;
   contractNumber: string;
-  startDate: Date;
-  endDate: Date;
-  term: number;
-  monthlyPayment: Prisma.Decimal;
   finalCarPrice: Prisma.Decimal;
-  clientTotalAmount: Prisma.Decimal;
   status: DealStatus;
-  createdAt: Date;
 
   client: {
-    id: string;
     firstName: string;
     lastName: string;
-    phone: string;
+  };
+
+  car: {
+    make: string;
+    model: string;
+    vin: string | null;
+    licensePlate: string | null;
   };
 
   dealInvestors: {
-    investorTotalAmount: Prisma.Decimal;
     investor: {
       id: string;
       lastName: string;
       firstName: string;
       middleName: string;
-      type: InvestorType;
     };
   }[];
-
-  car: {
-    id: string;
-    make: string;
-    model: string;
-    year: number;
-    vin: string | null;
-    licensePlate: string | null;
-  };
 
   _count: {
     payments: number;
@@ -58,18 +44,19 @@ export interface DealResponse {
   startDate: Date;
   endDate: Date;
   term: number;
-
   firstPayment: Prisma.Decimal;
   monthlyPayment: Prisma.Decimal;
   finalCarPrice: Prisma.Decimal;
   clientTotalAmount: number;
-
   status: DealStatus;
   comments: string | null;
   notes: string[];
-
   contractScanId: string | null;
   investorContractScanId: string | null;
+  clientId: string | null;
+  carId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 
   client: {
     id: string;
@@ -77,8 +64,8 @@ export interface DealResponse {
     lastName: string;
     middleName: string | null;
     phone: string;
-    passportData: string;
-    address: string;
+    passportData: string | null;
+    address: string | null;
     comments: string | null;
   };
 
@@ -98,18 +85,16 @@ export interface DealResponse {
 
   dealInvestors: {
     id: string;
-    investorTotalAmount: Decimal;
+    investorTotalAmount: Prisma.Decimal;
     investorFirstPaymentDate: Date | null;
     investor: {
       id: string;
       lastName: string;
       firstName: string;
-      middleName: string;
+      middleName: string | null;
       type: InvestorType;
       contactPerson: string | null;
       phone: string | null;
-      bankDetails: string | null;
-      comments: string | null;
     };
   }[];
 
@@ -119,16 +104,36 @@ export interface DealResponse {
     amount: Prisma.Decimal;
     paymentDate: Date;
     comments: string | null;
-    documents: Omit<Document, 'expiresAt'>[];
+    createdAt: Date;
+    investorId: string | null;
   }[];
 
-  contractScan: Omit<Document, 'type' | 'comments' | 'expiresAt'> | null;
-  investorContractScan: Omit<
-    Document,
-    'type' | 'comments' | 'expiresAt'
-  > | null;
+  contractScan: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+  } | null;
 
-  documents: Document[];
+  investorContractScan: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+  } | null;
+
+  documents: {
+    id: string;
+    type: DocumentType;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    comments: string | null;
+    expiresAt: Date | null;
+  }[];
 
   clientRemaining: number;
   investorsRemaining: {
@@ -140,9 +145,6 @@ export interface DealResponse {
   }[];
   clientPaid: number;
   investorPaid: number;
-
-  createdAt: Date;
-  updatedAt: Date;
 }
 
 export type DealWithInvestors = {

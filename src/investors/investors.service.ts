@@ -68,10 +68,12 @@ export class InvestorsService {
           type: true,
           contactPerson: true,
           phone: true,
-          bankDetails: true,
-          comments: true,
-          createdAt: true,
-          _count: { select: { dealInvestors: true } },
+
+          _count: {
+            select: {
+              dealInvestors: true,
+            },
+          },
         },
       }),
       this.prisma.investor.count({ where }),
@@ -91,27 +93,40 @@ export class InvestorsService {
       where: { id },
       select: {
         id: true,
-        lastName: true,
         firstName: true,
+        lastName: true,
         middleName: true,
-        type: true,
-        contactPerson: true,
         phone: true,
         email: true,
+        type: true,
+        contactPerson: true,
         bankDetails: true,
-        comments: true,
-        notes: true,
         birthDate: true,
         address: true,
         passportData: true,
-        passportIssuer: true,
-        passportIssueDate: true,
         passportCode: true,
+        passportIssueDate: true,
+        passportIssuer: true,
+        comments: true,
+        notes: true,
         createdAt: true,
         updatedAt: true,
 
-        dealInvestors: {
+        documents: {
+          select: {
+            id: true,
+            type: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            comments: true,
+            expiresAt: true,
+          },
           orderBy: { createdAt: 'desc' },
+        },
+
+        dealInvestors: {
           select: {
             investorTotalAmount: true,
             investorFirstPaymentDate: true,
@@ -123,23 +138,8 @@ export class InvestorsService {
               },
             },
           },
-        },
-
-        documents: {
-          select: {
-            id: true,
-            originalName: true,
-            type: true,
-            mimeType: true,
-            size: true,
-            createdAt: true,
-            expiresAt: true,
-            comments: true,
-          },
           orderBy: { createdAt: 'desc' },
         },
-
-        _count: { select: { dealInvestors: true } },
       },
     });
 

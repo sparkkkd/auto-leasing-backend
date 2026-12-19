@@ -68,59 +68,25 @@ export class PaymentsService {
           direction: true,
           amount: true,
           paymentDate: true,
-          investorId: true,
-          comments: true,
-          createdAt: true,
 
           deal: {
             select: {
-              id: true,
               contractNumber: true,
-
               client: {
                 select: {
-                  id: true,
                   firstName: true,
                   lastName: true,
-                  middleName: true,
                 },
               },
-
-              dealInvestors: {
-                select: {
-                  investor: {
-                    select: {
-                      id: true,
-                      lastName: true,
-                      firstName: true,
-                      middleName: true,
-                      type: true,
-                    },
-                  },
-                },
-              },
-
               car: {
                 select: {
-                  id: true,
                   make: true,
                   model: true,
-                  color: true,
                   year: true,
                   licensePlate: true,
                   vin: true,
                 },
               },
-            },
-          },
-
-          investor: {
-            select: {
-              id: true,
-              lastName: true,
-              firstName: true,
-              middleName: true,
-              type: true,
             },
           },
         },
@@ -147,7 +113,7 @@ export class PaymentsService {
         paymentDate: true,
         comments: true,
         notes: true,
-        investorId: true,
+        investorId: true, // ⚠️ Оставляем на всякий случай
         createdAt: true,
         updatedAt: true,
 
@@ -162,10 +128,20 @@ export class PaymentsService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                middleName: true,
                 phone: true,
-                email: true,
-                comments: true,
+              },
+            },
+
+            car: {
+              select: {
+                id: true,
+                make: true,
+                model: true,
+                year: true,
+                licensePlate: true,
+                vin: true,
+                purchasePrice: true,
+                sellingPrice: true,
               },
             },
 
@@ -182,49 +158,20 @@ export class PaymentsService {
                 },
               },
             },
-
-            car: {
-              select: {
-                id: true,
-                make: true,
-                model: true,
-                color: true,
-                year: true,
-                licensePlate: true,
-                vin: true,
-                equipment: true,
-                showroom: true,
-                purchasePrice: true,
-                sellingPrice: true,
-              },
-            },
-          },
-        },
-
-        investor: {
-          select: {
-            id: true,
-            lastName: true,
-            firstName: true,
-            middleName: true,
-            type: true,
-            contactPerson: true,
-            phone: true,
-            bankDetails: true,
           },
         },
 
         documents: {
           select: {
             id: true,
-            originalName: true,
             type: true,
+            originalName: true,
             mimeType: true,
             size: true,
             createdAt: true,
             comments: true,
+            expiresAt: true,
           },
-          orderBy: { createdAt: 'desc' },
         },
       },
     });

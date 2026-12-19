@@ -14,6 +14,11 @@ import { UploadedFile } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
 import { AuditLogService } from 'src/audit-log/audit-log.service';
+import { PaginatedResponse } from 'src/common/types/paginated-response.type';
+import {
+  DocumentDetailsResponse,
+  DocumentsListResponse,
+} from './documents.types';
 
 @Injectable()
 export class DocumentsService {
@@ -138,7 +143,9 @@ export class DocumentsService {
     return document;
   }
 
-  async findAll(query: FindAllDocumentsDto) {
+  async findAll(
+    query: FindAllDocumentsDto,
+  ): Promise<PaginatedResponse<DocumentsListResponse>> {
     const {
       clientId,
       investorId,
@@ -166,21 +173,43 @@ export class DocumentsService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          originalName: true,
+          type: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+          comments: true,
+
           car: {
             select: {
-              id: true,
               make: true,
               model: true,
               licensePlate: true,
-              vin: true,
             },
           },
+
+          deal: {
+            select: {
+              contractNumber: true,
+            },
+          },
+
+          payment: {
+            select: {
+              deal: {
+                select: {
+                  contractNumber: true,
+                },
+              },
+            },
+          },
+
           client: {
             select: {
-              id: true,
-              lastName: true,
               firstName: true,
+              lastName: true,
               middleName: true,
             },
           },
@@ -191,23 +220,6 @@ export class DocumentsService {
               firstName: true,
               lastName: true,
               middleName: true,
-            },
-          },
-
-          payment: {
-            select: {
-              id: true,
-              deal: {
-                select: {
-                  contractNumber: true,
-                },
-              },
-            },
-          },
-          deal: {
-            select: {
-              id: true,
-              contractNumber: true,
             },
           },
         },
@@ -224,19 +236,38 @@ export class DocumentsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string): Promise<DocumentDetailsResponse> {
     const document = await this.prisma.document.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        originalName: true,
+        type: true,
+        mimeType: true,
+        size: true,
+        createdAt: true,
+        updatedAt: true,
+        comments: true,
+        expiresAt: true,
+        fileName: true,
+        notes: true,
+
         car: {
           select: {
             id: true,
             make: true,
             model: true,
             licensePlate: true,
-            vin: true,
           },
         },
+
+        deal: {
+          select: {
+            id: true,
+            contractNumber: true,
+          },
+        },
+
         payment: {
           select: {
             id: true,
@@ -247,18 +278,12 @@ export class DocumentsService {
             },
           },
         },
-        deal: {
-          select: {
-            id: true,
-            contractNumber: true,
-          },
-        },
 
         client: {
           select: {
             id: true,
-            lastName: true,
             firstName: true,
+            lastName: true,
             middleName: true,
           },
         },
@@ -266,9 +291,9 @@ export class DocumentsService {
         investor: {
           select: {
             id: true,
+            firstName: true,
             lastName: true,
             middleName: true,
-            firstName: true,
           },
         },
       },

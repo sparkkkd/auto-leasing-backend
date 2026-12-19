@@ -5,39 +5,46 @@ export interface InvestorListResponse {
   id: string;
   lastName: string;
   firstName: string;
-  middleName: string;
+  middleName: string | null;
   type: InvestorType;
   contactPerson: string | null;
   phone: string | null;
-  bankDetails: string | null;
-  comments: string | null;
-
   _count: {
     dealInvestors: number;
   };
-
-  createdAt: Date;
 }
 
 export interface InvestorResponse {
   id: string;
-  lastName: string;
   firstName: string;
-  middleName: string;
-  type: InvestorType;
-  contactPerson: string | null;
+  lastName: string;
+  middleName: string | null;
   phone: string | null;
   email: string | null;
+  type: InvestorType;
+  contactPerson: string | null;
   bankDetails: string | null;
+  birthDate: Date;
+  address: string | null;
+  passportData: string | null;
+  passportCode: string | null;
+  passportIssueDate: Date;
+  passportIssuer: string | null;
   comments: string | null;
   notes: string[];
+  createdAt: Date;
+  updatedAt: Date;
 
-  birthDate: Date;
-  address: string;
-  passportData: string;
-  passportIssuer: string;
-  passportIssueDate: Date;
-  passportCode: string;
+  documents: {
+    id: string;
+    type: DocumentType;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    comments: string | null;
+    expiresAt: Date | null;
+  }[];
 
   dealInvestors: {
     investorTotalAmount: Decimal;
@@ -48,22 +55,4 @@ export interface InvestorResponse {
       status: DealStatus;
     };
   }[];
-
-  documents: {
-    id: string;
-    originalName: string;
-    type: DocumentType;
-    mimeType: string;
-    size: number;
-    createdAt: Date;
-    expiresAt: Date | null;
-    comments: string | null;
-  }[];
-
-  _count: {
-    dealInvestors: number;
-  };
-
-  createdAt: Date;
-  updatedAt: Date;
 }

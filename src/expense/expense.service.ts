@@ -9,7 +9,7 @@ import { UpdateExpenseDto } from './dto/update-expense.dto';
 
 import { ExpenseType } from '@prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
-import { ExpenseResponse } from './expense.types';
+import { ExpenseListResponse, ExpenseResponse } from './expense.types';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { AuditLogService } from 'src/audit-log/audit-log.service';
 
@@ -84,7 +84,7 @@ export class ExpenseService {
     type?: ExpenseType;
     page?: number;
     limit?: number;
-  }): Promise<PaginatedResponse<ExpenseResponse>> {
+  }): Promise<PaginatedResponse<ExpenseListResponse>> {
     const { carId, type, page = 1, limit = 20 } = params || {};
     const skip = (page - 1) * limit;
 
@@ -102,29 +102,21 @@ export class ExpenseService {
           type: true,
           amount: true,
           comments: true,
-          notes: true,
-
           createdAt: true,
-          updatedAt: true,
 
           car: {
             select: {
-              id: true,
               make: true,
               model: true,
               year: true,
-              vin: true,
               licensePlate: true,
-              color: true,
-              status: true,
+              vin: true,
             },
           },
 
           author: {
             select: {
-              id: true,
               name: true,
-              role: true,
             },
           },
         },
@@ -155,7 +147,6 @@ export class ExpenseService {
         amount: true,
         comments: true,
         notes: true,
-
         createdAt: true,
         updatedAt: true,
 
@@ -165,18 +156,15 @@ export class ExpenseService {
             make: true,
             model: true,
             year: true,
-            vin: true,
             licensePlate: true,
+            vin: true,
             color: true,
-            status: true,
           },
         },
 
         author: {
           select: {
-            id: true,
             name: true,
-            role: true,
           },
         },
       },

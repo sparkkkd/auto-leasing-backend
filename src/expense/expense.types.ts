@@ -1,4 +1,24 @@
-import { CarStatus, ExpenseType, Prisma, UserRole } from '@prisma/client';
+import { ExpenseType, Prisma } from '@prisma/client';
+
+export interface ExpenseListResponse {
+  id: string;
+  type: ExpenseType;
+  amount: Prisma.Decimal;
+  comments: string | null;
+  createdAt: Date;
+
+  car: {
+    make: string;
+    model: string;
+    year: number;
+    licensePlate: string | null;
+    vin: string | null;
+  } | null;
+
+  author: {
+    name: string;
+  } | null;
+}
 
 export interface ExpenseResponse {
   id: string;
@@ -6,24 +26,19 @@ export interface ExpenseResponse {
   amount: Prisma.Decimal;
   comments: string | null;
   notes: string[];
+  createdAt: Date;
 
   car: {
     id: string;
     make: string;
     model: string;
     year: number;
-    vin: string | null;
     licensePlate: string | null;
+    vin: string | null;
     color: string | null;
-    status: CarStatus;
   } | null;
 
   author: {
-    id: string;
     name: string;
-    role: UserRole;
   } | null;
-
-  createdAt: Date;
-  updatedAt: Date;
 }

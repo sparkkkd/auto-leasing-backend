@@ -61,27 +61,15 @@ export class CarsService {
           model: true,
           year: true,
           color: true,
-          equipment: true,
           licensePlate: true,
           vin: true,
-          purchasePrice: true,
-          sellingPrice: true,
           status: true,
-          createdAt: true,
-
+          sellingPrice: true,
           client: {
             select: {
-              id: true,
               firstName: true,
               lastName: true,
               middleName: true,
-            },
-          },
-
-          deals: {
-            select: {
-              id: true,
-              contractNumber: true,
             },
           },
         },
@@ -101,22 +89,25 @@ export class CarsService {
   async findOne(id: string): Promise<CarResponse> {
     const car = await this.prisma.car.findUnique({
       where: { id },
-      include: {
-        deals: {
-          select: {
-            id: true,
-            contractNumber: true,
-            startDate: true,
-            endDate: true,
-            term: true,
-            firstPayment: true,
-            monthlyPayment: true,
-            finalCarPrice: true,
-            clientTotalAmount: true,
-            status: true,
-            createdAt: true,
-          },
-        },
+      select: {
+        id: true,
+        make: true,
+        model: true,
+        year: true,
+        color: true,
+        licensePlate: true,
+        vin: true,
+        equipment: true,
+        purchasePrice: true,
+        sellingPrice: true,
+        showroom: true,
+        status: true,
+        comments: true,
+        notes: true,
+        clientId: true,
+        createdAt: true,
+        updatedAt: true,
+
         client: {
           select: {
             id: true,
@@ -125,6 +116,34 @@ export class CarsService {
             middleName: true,
           },
         },
+
+        deals: {
+          select: {
+            id: true,
+            contractNumber: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+            monthlyPayment: true,
+            clientTotalAmount: true,
+          },
+          orderBy: { startDate: 'desc' },
+        },
+
+        documents: {
+          select: {
+            id: true,
+            type: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            comments: true,
+            expiresAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+
         expenses: {
           select: {
             id: true,
@@ -133,22 +152,9 @@ export class CarsService {
             createdAt: true,
             author: {
               select: {
-                id: true,
                 name: true,
               },
             },
-          },
-        },
-        documents: {
-          select: {
-            id: true,
-            originalName: true,
-            type: true,
-            mimeType: true,
-            size: true,
-            createdAt: true,
-            expiresAt: true,
-            comments: true,
           },
           orderBy: { createdAt: 'desc' },
         },

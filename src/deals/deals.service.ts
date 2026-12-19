@@ -113,42 +113,47 @@ export class DealsService {
         select: {
           id: true,
           contractNumber: true,
-          startDate: true,
-          endDate: true,
-          term: true,
-          monthlyPayment: true,
           finalCarPrice: true,
-          clientTotalAmount: true,
           status: true,
-          createdAt: true,
+
           client: {
-            select: { id: true, firstName: true, lastName: true, phone: true },
+            select: {
+              firstName: true,
+              lastName: true,
+            },
           },
+
+          car: {
+            select: {
+              make: true,
+              model: true,
+              vin: true,
+              licensePlate: true,
+            },
+          },
+
           dealInvestors: {
             select: {
-              investorTotalAmount: true,
               investor: {
                 select: {
                   id: true,
                   lastName: true,
                   firstName: true,
                   middleName: true,
-                  type: true,
                 },
               },
             },
           },
-          car: {
+
+          _count: {
             select: {
-              id: true,
-              make: true,
-              model: true,
-              year: true,
-              vin: true,
-              licensePlate: true,
+              payments: {
+                where: {
+                  direction: 'CLIENT_TO_COMPANY',
+                },
+              },
             },
           },
-          _count: { select: { payments: true } },
         },
       }),
       this.prisma.deal.count({ where }),
@@ -181,6 +186,8 @@ export class DealsService {
         notes: true,
         contractScanId: true,
         investorContractScanId: true,
+        clientId: true,
+        carId: true,
         createdAt: true,
         updatedAt: true,
 
@@ -196,6 +203,7 @@ export class DealsService {
             comments: true,
           },
         },
+
         car: {
           select: {
             id: true,
@@ -226,8 +234,6 @@ export class DealsService {
                 type: true,
                 contactPerson: true,
                 phone: true,
-                bankDetails: true,
-                comments: true,
               },
             },
           },
@@ -243,17 +249,6 @@ export class DealsService {
             comments: true,
             createdAt: true,
             investorId: true,
-            documents: {
-              select: {
-                id: true,
-                originalName: true,
-                type: true,
-                mimeType: true,
-                size: true,
-                createdAt: true,
-                comments: true,
-              },
-            },
           },
         },
 
@@ -278,17 +273,17 @@ export class DealsService {
         },
 
         documents: {
+          orderBy: { createdAt: 'desc' },
           select: {
             id: true,
-            originalName: true,
             type: true,
+            originalName: true,
             mimeType: true,
             size: true,
             createdAt: true,
-            expiresAt: true,
             comments: true,
+            expiresAt: true,
           },
-          orderBy: { createdAt: 'desc' },
         },
       },
     });

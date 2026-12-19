@@ -1,5 +1,5 @@
 import { DealStatus, DocumentType, Prisma } from '@prisma/client';
-import { Document } from 'src/documents/types';
+import { Document } from 'src/documents/documents.types';
 
 export interface ClientsListResponse {
   id: string;
@@ -9,19 +9,12 @@ export interface ClientsListResponse {
   phone: string;
 
   deals: {
-    id: string;
-    contractNumber: string;
     status: DealStatus;
   }[];
 
   cars: {
-    id: string;
+    make: string;
     model: string;
-    make: string | null;
-    color: string | null;
-    licensePlate: string | null;
-    vin: string | null;
-    equipment: string | null;
   }[];
 
   _count: {
@@ -37,40 +30,50 @@ export interface ClientResponse {
   middleName: string | null;
   phone: string;
   email: string | null;
-  passportData: string;
-  address: string;
-  notes: string[];
+  passportData: string | null;
+  address: string | null;
   comments: string | null;
+  notes: string[];
+  createdAt: Date;
+  updatedAt: Date;
+
+  documents: {
+    id: string;
+    type: DocumentType;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    createdAt: Date;
+    comments: string | null;
+    expiresAt: Date | null;
+  }[];
 
   deals: {
     id: string;
     contractNumber: string;
+    status: DealStatus;
     startDate: Date;
     endDate: Date;
-    createdAt: Date;
-    status: DealStatus;
     term: number;
     monthlyPayment: Prisma.Decimal;
+    car: {
+      id: string;
+      make: string;
+      model: string;
+      year: number;
+      color: string | null;
+      licensePlate: string | null;
+    } | null;
   }[];
 
   cars: {
     id: string;
     make: string;
     model: string;
-    color: string | null;
     year: number;
-    equipment: string | null;
+    color: string | null;
     licensePlate: string | null;
     vin: string | null;
+    equipment: string | null;
   }[];
-
-  documents: Document[];
-
-  _count: {
-    deals: number;
-    cars: number;
-  };
-
-  createdAt: Date;
-  updatedAt: Date;
 }
