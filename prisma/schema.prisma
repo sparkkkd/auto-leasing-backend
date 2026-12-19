@@ -301,8 +301,8 @@ enum DocumentType {
 model AuditLog {
   id String @id @default(cuid())
 
-  userId        String
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   action        AuditAction
   entityType    EntityType
   entityId      String
@@ -317,6 +317,7 @@ model AuditLog {
   @@index([entityType])
   @@index([action])
   @@index([createdAt])
+  @@index([entityType, entityId])
 }
 
 model Expense {
@@ -351,6 +352,8 @@ enum AuditAction {
   DELETE
   LOGIN
   LOGOUT
+  ACTIVATE
+  DEACTIVATE
 }
 
 enum ExpenseType {

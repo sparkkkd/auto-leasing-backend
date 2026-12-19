@@ -9,10 +9,14 @@ import { CreateUserDto, UpdateUserDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { FindAllUsersDto } from './dto/find-all-users.dto';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(query: FindAllUsersDto) {
     const { page = 1, limit = 15, search } = query;
@@ -73,7 +77,12 @@ export class UserService {
     return user;
   }
 
-  async create(createUserDto: CreateUserDto) {
+  async create(
+    createUserDto: CreateUserDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const existingUser = await this.prisma.user.findUnique({
       where: { login: createUserDto.login },
     });
@@ -86,7 +95,7 @@ export class UserService {
 
     const hashedPassword = await argon2.hash(createUserDto.password);
 
-    return this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: {
         login: createUserDto.login,
         password: hashedPassword,
@@ -103,13 +112,38 @@ export class UserService {
         createdAt: true,
       },
     });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'USER',
+      entityId: user.id,
+      changes: {
+        created: {
+          login: user.login,
+          name: user.name,
+          role: user.role,
+        },
+      },
+      summary: { login: user.login },
+      ipAddress,
+      userAgent,
+    });
+
+    return user;
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
-    if (!user) throw new NotFoundException('Пользователь не найден');
+  async update(
+    id: string,
+    updateUserDto: UpdateUserDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldUser = await this.prisma.user.findUnique({ where: { id } });
+    if (!oldUser) throw new NotFoundException('Пользователь не найден');
 
-    if (updateUserDto.login && updateUserDto.login !== user.login) {
+    if (updateUserDto.login && updateUserDto.login !== oldUser.login) {
       const existingUser = await this.prisma.user.findUnique({
         where: { login: updateUserDto.login },
       });
@@ -123,7 +157,7 @@ export class UserService {
     if (
       updateUserDto.role &&
       updateUserDto.role !== 'ADMIN' &&
-      user.role === 'ADMIN'
+      oldUser.role === 'ADMIN'
     ) {
       const adminCount = await this.prisma.user.count({
         where: { role: 'ADMIN', isActive: true },
@@ -141,7 +175,7 @@ export class UserService {
       updateData.password = await argon2.hash(updateUserDto.password);
     }
 
-    return this.prisma.user.update({
+    const updatedUser = await this.prisma.user.update({
       where: { id },
       data: updateData,
       select: {
@@ -153,9 +187,59 @@ export class UserService {
         updatedAt: true,
       },
     });
+
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+    if (
+      updateUserDto.login !== undefined &&
+      this.auditLogService.hasChanged(oldUser.login, updateUserDto.login)
+    ) {
+      changes.login = { old: oldUser.login, new: updateUserDto.login };
+    }
+
+    if (
+      updateUserDto.name !== undefined &&
+      this.auditLogService.hasChanged(oldUser.name, updateUserDto.name)
+    ) {
+      changes.name = { old: oldUser.name, new: updateUserDto.name };
+    }
+
+    if (
+      updateUserDto.role !== undefined &&
+      this.auditLogService.hasChanged(oldUser.role, updateUserDto.role)
+    ) {
+      changes.role = { old: oldUser.role, new: updateUserDto.role };
+    }
+
+    if (updateUserDto.password) {
+      changes.password = { old: '***', new: '***' };
+    }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'USER',
+      entityId: id,
+      changes: { updated: changes },
+      summary: { login: updatedUser.login },
+      previousState: {
+        login: oldUser.login,
+        name: oldUser.name,
+        role: oldUser.role,
+      },
+      ipAddress,
+      userAgent,
+    });
+
+    return updatedUser;
   }
 
-  async remove(id: string, currentUserId: string) {
+  async remove(
+    id: string,
+    currentUserId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Пользователь не найден');
 
@@ -181,10 +265,24 @@ export class UserService {
       data: { isActive: false },
     });
 
+    await this.auditLogService.logActivation(
+      'DEACTIVATE',
+      currentUserId,
+      user.id,
+      user.login,
+      ipAddress,
+      userAgent,
+    );
+
     return { message: 'Пользователь деактивирован' };
   }
 
-  async activate(id: string) {
+  async activate(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Пользователь не найден');
 
@@ -193,10 +291,24 @@ export class UserService {
       data: { isActive: true },
     });
 
+    await this.auditLogService.logActivation(
+      'ACTIVATE',
+      userId,
+      user.id,
+      user.login,
+      ipAddress,
+      userAgent,
+    );
+
     return { message: 'Пользователь активирован' };
   }
 
-  async delete(id: string, currentUserId: string) {
+  async delete(
+    id: string,
+    currentUserId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Пользователь не найден');
 
@@ -214,6 +326,17 @@ export class UserService {
         );
       }
     }
+
+    await this.auditLogService.log({
+      userId: currentUserId,
+      action: 'DELETE',
+      entityType: 'USER',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: { login: user.login },
+      ipAddress,
+      userAgent,
+    });
 
     await this.prisma.user.delete({ where: { id } });
     return { message: 'Пользователь успешно удален' };

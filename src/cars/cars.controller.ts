@@ -13,8 +13,10 @@ import { CarsService } from './cars.service';
 import { CreateCarDto, UpdateCarDto, FindAllCarsDto } from './dto';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
-import { Roles } from 'src/auth/decorators';
+import { CurrentUser, Roles } from 'src/auth/decorators';
 import { DocumentsService } from 'src/documents/documents.service';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
 
 @Controller('cars')
 @UseGuards(RolesGuard)
@@ -38,20 +40,42 @@ export class CarsController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  create(@Body() createCarDto: CreateCarDto) {
-    return this.carsService.create(createCarDto);
+  create(
+    @Body() createCarDto: CreateCarDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.carsService.create(createCarDto, userId, ipAddress, userAgent);
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  update(@Param('id') id: string, @Body() updateCarDto: UpdateCarDto) {
-    return this.carsService.update(id, updateCarDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateCarDto: UpdateCarDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.carsService.update(
+      id,
+      updateCarDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.carsService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.carsService.remove(id, userId, ipAddress, userAgent);
   }
 
   @Get(':id/insurance')

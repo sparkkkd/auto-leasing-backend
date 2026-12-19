@@ -20,7 +20,7 @@ import { DocumentsService } from './documents.service';
 import { FindAllDocumentsDto, UploadDocumentDto } from './dto';
 import { DocumentType, UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
-import { Roles } from 'src/auth/decorators';
+import { CurrentUser, Roles } from 'src/auth/decorators';
 
 import type { Response } from 'express';
 import type {
@@ -33,6 +33,8 @@ import {
   DocumentGeneratorService,
   type DocumentTemplateType,
 } from 'src/document-generator/document-generator.service';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
 
 const VALID_TEMPLATES: DocumentTemplateType[] = [
   'contract-client',
@@ -78,12 +80,31 @@ export class DocumentsController {
   upload(
     @UploadedFile() file: UploadedFileDocument,
     @Body() uploadDocumentDto: UploadDocumentDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
   ) {
     if (!file) {
       throw new BadRequestException('Файл не был загружен');
     }
 
-    return this.documentsService.upload(file, uploadDocumentDto);
+    const correctOriginalName = Buffer.from(
+      file.originalname,
+      'latin1',
+    ).toString('utf8');
+
+    const fixedFile = {
+      ...file,
+      originalname: correctOriginalName,
+    };
+
+    return this.documentsService.upload(
+      fixedFile,
+      uploadDocumentDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Get('insurance/expiring')
@@ -170,14 +191,29 @@ export class DocumentsController {
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateDocumentDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
     @UploadedFile() file?: UploadedFileDocument,
   ) {
-    return this.documentsService.update(id, dto, file);
+    return this.documentsService.update(
+      id,
+      dto,
+      userId,
+      ipAddress,
+      userAgent,
+      file,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.documentsService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.documentsService.remove(id, userId, ipAddress, userAgent);
   }
 }

@@ -13,10 +13,14 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { InvestorListResponse, InvestorResponse } from './investors.type';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class InvestorsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(
     query: FindAllInvestorsDto,
@@ -146,7 +150,12 @@ export class InvestorsService {
     return investor;
   }
 
-  async create(createInvestorDto: CreateInvestorDto) {
+  async create(
+    createInvestorDto: CreateInvestorDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     if (createInvestorDto.email) {
       const existing = await this.prisma.investor.findUnique({
         where: { email: createInvestorDto.email },
@@ -157,7 +166,7 @@ export class InvestorsService {
       }
     }
 
-    return this.prisma.investor.create({
+    const investor = await this.prisma.investor.create({
       data: {
         lastName: createInvestorDto.lastName,
         firstName: createInvestorDto.firstName,
@@ -177,18 +186,50 @@ export class InvestorsService {
         notes: createInvestorDto.notes,
       },
     });
-  }
 
-  async update(id: string, updateInvestorDto: UpdateInvestorDto) {
-    const investor = await this.prisma.investor.findUnique({
-      where: { id },
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'INVESTOR',
+      entityId: investor.id,
+      changes: {
+        created: {
+          lastName: investor.lastName,
+          firstName: investor.firstName,
+          middleName: investor.middleName,
+          type: investor.type,
+          phone: investor.phone,
+          email: investor.email,
+        },
+      },
+      summary: {
+        lastName: investor.lastName,
+        firstName: investor.firstName,
+        middleName: investor.middleName || '',
+      },
+      ipAddress,
+      userAgent,
     });
 
-    if (!investor) {
-      throw new NotFoundException('Инвестор не найден');
-    }
+    return investor;
+  }
 
-    if (updateInvestorDto.email && updateInvestorDto.email !== investor.email) {
+  async update(
+    id: string,
+    updateInvestorDto: UpdateInvestorDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldInvestor = await this.prisma.investor.findUnique({
+      where: { id },
+    });
+    if (!oldInvestor) throw new NotFoundException('Инвестор не найден');
+
+    if (
+      updateInvestorDto.email &&
+      updateInvestorDto.email !== oldInvestor.email
+    ) {
       const existing = await this.prisma.investor.findUnique({
         where: { email: updateInvestorDto.email },
       });
@@ -207,13 +248,96 @@ export class InvestorsService {
       data.passportIssueDate = new Date(updateInvestorDto.passportIssueDate);
     }
 
-    return this.prisma.investor.update({
+    const updatedInvestor = await this.prisma.investor.update({
       where: { id },
       data,
     });
+
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+    const simpleFields = [
+      'lastName',
+      'firstName',
+      'middleName',
+      'type',
+      'contactPerson',
+      'phone',
+      'email',
+      'bankDetails',
+      'passportData',
+      'passportIssuer',
+      'passportCode',
+      'address',
+      'comments',
+    ] as const;
+
+    for (const field of simpleFields) {
+      if (
+        updateInvestorDto[field] !== undefined &&
+        this.auditLogService.hasChanged(
+          oldInvestor[field],
+          updateInvestorDto[field],
+        )
+      ) {
+        changes[field] = {
+          old: oldInvestor[field],
+          new: updateInvestorDto[field],
+        };
+      }
+    }
+
+    const dateFields = ['birthDate', 'passportIssueDate'] as const;
+    for (const field of dateFields) {
+      if (updateInvestorDto[field] !== undefined) {
+        const oldFormatted = this.auditLogService.formatDate(
+          oldInvestor[field],
+        );
+        const newFormatted = this.auditLogService.formatDate(
+          updateInvestorDto[field],
+        );
+        if (oldFormatted !== newFormatted) {
+          changes[field] = { old: oldFormatted, new: newFormatted };
+        }
+      }
+    }
+
+    if (updateInvestorDto.notes !== undefined) {
+      const oldNotes = Array.isArray(oldInvestor.notes)
+        ? oldInvestor.notes.join('\n')
+        : '';
+      const newNotes = Array.isArray(updateInvestorDto.notes)
+        ? updateInvestorDto.notes.join('\n')
+        : '';
+      if (oldNotes !== newNotes) {
+        changes.notes = { old: oldNotes, new: newNotes };
+      }
+    }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'INVESTOR',
+      entityId: id,
+      changes: { updated: changes },
+      summary: {
+        lastName: updatedInvestor.lastName,
+        firstName: updatedInvestor.firstName,
+        middleName: updatedInvestor.middleName || '',
+      },
+      previousState: oldInvestor,
+      ipAddress,
+      userAgent,
+    });
+
+    return updatedInvestor;
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const investor = await this.prisma.investor.findUnique({
       where: { id },
       include: {
@@ -246,6 +370,21 @@ export class InvestorsService {
     }
 
     await this.prisma.investor.delete({ where: { id } });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'INVESTOR',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: {
+        lastName: investor.lastName,
+        firstName: investor.firstName,
+        middleName: investor.middleName || '',
+      },
+      ipAddress,
+      userAgent,
+    });
 
     return { message: 'Инвестор успешно удален' };
   }

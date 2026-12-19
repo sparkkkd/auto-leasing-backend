@@ -17,9 +17,11 @@ import {
 } from './dto';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
-import { Roles } from 'src/auth/decorators';
+import { CurrentUser, Roles } from 'src/auth/decorators';
 import { InvestorPaymentSchedulesDto } from './dto/investor-payment-schedule.dto';
 import { DealsService } from 'src/deals/deals.service';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
 
 @Controller('investors')
 @UseGuards(RolesGuard)
@@ -51,8 +53,18 @@ export class InvestorsController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  create(@Body() createInvestorDto: CreateInvestorDto) {
-    return this.investorsService.create(createInvestorDto);
+  create(
+    @Body() createInvestorDto: CreateInvestorDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.investorsService.create(
+      createInvestorDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Patch(':id')
@@ -60,13 +72,27 @@ export class InvestorsController {
   update(
     @Param('id') id: string,
     @Body() updateInvestorDto: UpdateInvestorDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
   ) {
-    return this.investorsService.update(id, updateInvestorDto);
+    return this.investorsService.update(
+      id,
+      updateInvestorDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.investorsService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.investorsService.remove(id, userId, ipAddress, userAgent);
   }
 }

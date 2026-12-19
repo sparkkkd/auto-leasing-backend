@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { RecentAuditReponse } from 'src/audit-log/types';
 import { DashboardRecentDealsResponse, DashboardStatsResponse } from './types';
 
 @Injectable()
@@ -84,7 +83,7 @@ export class DashboardService {
     });
   }
 
-  async getRecentActivity(): Promise<RecentAuditReponse[]> {
+  async getRecentActivity() {
     return this.auditLogService.getRecent(10);
   }
 }

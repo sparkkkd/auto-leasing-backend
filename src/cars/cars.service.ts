@@ -9,10 +9,14 @@ import { CreateCarDto, UpdateCarDto, FindAllCarsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { CarResponse, CarsListResponse } from './cars.types';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class CarsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(
     query: FindAllCarsDto,
@@ -158,7 +162,12 @@ export class CarsService {
     return car;
   }
 
-  async create(createCarDto: CreateCarDto) {
+  async create(
+    createCarDto: CreateCarDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     if (createCarDto.vin) {
       const existingVin = await this.prisma.car.findUnique({
         where: { vin: createCarDto.vin },
@@ -185,29 +194,41 @@ export class CarsService {
       }
     }
 
-    return this.prisma.car.create({
-      data: createCarDto,
+    const car = await this.prisma.car.create({ data: createCarDto });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'CAR',
+      entityId: car.id,
+      changes: {
+        created: createCarDto,
+      },
+      summary: {
+        make: car.make,
+        model: car.model,
+        licensePlate: car.licensePlate || 'Без номера',
+      },
+      ipAddress,
+      userAgent,
     });
+
+    return car;
   }
 
-  async update(id: string, updateCarDto: UpdateCarDto) {
-    const car = await this.prisma.car.findUnique({
-      where: { id },
-    });
-
-    if (!car) {
-      throw new NotFoundException('Машина не найдена');
-    }
-
-    const currentCar = await this.prisma.car.findUnique({ where: { id } });
-    if (!currentCar) {
-      throw new NotFoundException('Машина не найдена');
-    }
+  async update(
+    id: string,
+    updateCarDto: UpdateCarDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldCar = await this.prisma.car.findUnique({ where: { id } });
+    if (!oldCar) throw new NotFoundException('Машина не найдена');
 
     const finalPurchasePrice =
-      updateCarDto.purchasePrice ?? currentCar.purchasePrice;
-    const finalSellingPrice =
-      updateCarDto.sellingPrice ?? currentCar.sellingPrice;
+      updateCarDto.purchasePrice ?? oldCar.purchasePrice;
+    const finalSellingPrice = updateCarDto.sellingPrice ?? oldCar.sellingPrice;
 
     if (finalSellingPrice < finalPurchasePrice) {
       throw new BadRequestException(
@@ -215,7 +236,7 @@ export class CarsService {
       );
     }
 
-    if (updateCarDto.vin && updateCarDto.vin !== car.vin) {
+    if (updateCarDto.vin && updateCarDto.vin !== oldCar.vin) {
       const existingVin = await this.prisma.car.findUnique({
         where: { vin: updateCarDto.vin },
       });
@@ -227,7 +248,7 @@ export class CarsService {
 
     if (
       updateCarDto.licensePlate &&
-      updateCarDto.licensePlate !== car.licensePlate
+      updateCarDto.licensePlate !== oldCar.licensePlate
     ) {
       const existingPlate = await this.prisma.car.findUnique({
         where: { licensePlate: updateCarDto.licensePlate },
@@ -238,13 +259,87 @@ export class CarsService {
       }
     }
 
-    return this.prisma.car.update({
+    const updatedCar = await this.prisma.car.update({
       where: { id },
       data: updateCarDto,
     });
+
+    const changes: Record<string, { old: any; new: any }> = {};
+
+    const simpleFields = [
+      'make',
+      'model',
+      'color',
+      'equipment',
+      'licensePlate',
+      'vin',
+      'comments',
+      'notes',
+    ] as const;
+    for (const field of simpleFields) {
+      if (
+        updateCarDto[field] !== undefined &&
+        this.auditLogService.hasChanged(oldCar[field], updateCarDto[field])
+      ) {
+        changes[field] = { old: oldCar[field], new: updateCarDto[field] };
+      }
+    }
+
+    if (updateCarDto.purchasePrice !== undefined) {
+      const oldPrice = this.auditLogService.formatDecimal(oldCar.purchasePrice);
+      if (oldPrice !== updateCarDto.purchasePrice) {
+        changes.purchasePrice = {
+          old: oldPrice,
+          new: updateCarDto.purchasePrice,
+        };
+      }
+    }
+
+    if (updateCarDto.year !== undefined) {
+      const oldYear = this.auditLogService.formatDecimal(oldCar.year);
+      if (oldYear !== updateCarDto.year) {
+        changes.purchasePrice = {
+          old: oldYear,
+          new: updateCarDto.year,
+        };
+      }
+    }
+
+    if (updateCarDto.sellingPrice !== undefined) {
+      const oldPrice = this.auditLogService.formatDecimal(oldCar.sellingPrice);
+      if (oldPrice !== updateCarDto.sellingPrice) {
+        changes.sellingPrice = {
+          old: oldPrice,
+          new: updateCarDto.sellingPrice,
+        };
+      }
+    }
+
+    await this.auditLogService.log({
+      userId: userId,
+      action: 'UPDATE',
+      entityType: 'CAR',
+      entityId: id,
+      changes: { updated: changes },
+      summary: {
+        make: updatedCar.make,
+        model: updatedCar.model,
+        licensePlate: updatedCar.licensePlate || 'Без номера',
+      },
+      previousState: oldCar,
+      ipAddress,
+      userAgent,
+    });
+
+    return updatedCar;
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const car = await this.prisma.car.findUnique({
       where: { id },
       include: {
@@ -268,6 +363,21 @@ export class CarsService {
     }
 
     await this.prisma.car.delete({ where: { id } });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'CAR',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: {
+        make: car.make,
+        model: car.model,
+        licensePlate: car.licensePlate || 'Без номера',
+      },
+      ipAddress,
+      userAgent,
+    });
 
     return { message: 'Машина успешно удалена' };
   }

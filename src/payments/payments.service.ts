@@ -8,10 +8,16 @@ import { CreatePaymentDto, UpdatePaymentDto, FindAllPaymentsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { PaymentResponse, PaymentsListResponse } from './payments.types';
+import * as fs from 'fs/promises';
+import * as path from 'path';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class PaymentsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(
     query: FindAllPaymentsDto,
@@ -230,7 +236,12 @@ export class PaymentsService {
     return payment;
   }
 
-  async create(createPaymentDto: CreatePaymentDto) {
+  async create(
+    createPaymentDto: CreatePaymentDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const deal = await this.prisma.deal.findUnique({
       where: { id: createPaymentDto.dealId },
       include: {
@@ -309,29 +320,54 @@ export class PaymentsService {
       },
     });
 
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'PAYMENT',
+      entityId: payment.id,
+      changes: {
+        created: {
+          amount: this.auditLogService.formatDecimal(payment.amount),
+          direction: payment.direction,
+          paymentDate: this.auditLogService.formatDate(payment.paymentDate),
+          dealId: payment.dealId,
+          investorId: payment.investorId,
+          comments: payment.comments,
+        },
+      },
+      summary: {
+        amount: String(this.auditLogService.formatDecimal(payment.amount)),
+        contractNumber: payment.deal.contractNumber,
+      },
+      ipAddress,
+      userAgent,
+    });
+
     return {
       ...payment,
       amount: Number(payment.amount),
     };
   }
 
-  async update(id: string, updatePaymentDto: UpdatePaymentDto) {
-    const payment = await this.prisma.payment.findUnique({
+  async update(
+    id: string,
+    updatePaymentDto: UpdatePaymentDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldPayment = await this.prisma.payment.findUnique({
       where: { id },
       include: {
         deal: {
           include: {
-            dealInvestors: {
-              select: { investorId: true },
-            },
+            dealInvestors: { select: { investorId: true } },
           },
         },
       },
     });
 
-    if (!payment) {
-      throw new NotFoundException('Платеж не найден');
-    }
+    if (!oldPayment) throw new NotFoundException('Платеж не найден');
 
     if (
       updatePaymentDto.direction === PaymentDirection.COMPANY_TO_INVESTOR &&
@@ -343,10 +379,9 @@ export class PaymentsService {
     }
 
     if (updatePaymentDto.investorId) {
-      const isInvestorInDeal = payment.deal.dealInvestors.some(
+      const isInvestorInDeal = oldPayment.deal.dealInvestors.some(
         (di) => di.investorId === updatePaymentDto.investorId,
       );
-
       if (!isInvestorInDeal) {
         throw new BadRequestException(
           'Указанный инвестор не участвует в данной сделке',
@@ -390,7 +425,6 @@ export class PaymentsService {
             },
           },
         },
-
         investor: {
           select: {
             id: true,
@@ -418,32 +452,141 @@ export class PaymentsService {
       },
     });
 
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+    if (updatePaymentDto.amount !== undefined) {
+      const oldAmount = this.auditLogService.formatDecimal(oldPayment.amount);
+      if (oldAmount !== updatePaymentDto.amount) {
+        changes.amount = { old: oldAmount, new: updatePaymentDto.amount };
+      }
+    }
+
+    if (
+      updatePaymentDto.direction !== undefined &&
+      this.auditLogService.hasChanged(
+        oldPayment.direction,
+        updatePaymentDto.direction,
+      )
+    ) {
+      changes.direction = {
+        old: oldPayment.direction,
+        new: updatePaymentDto.direction,
+      };
+    }
+
+    if (updatePaymentDto.paymentDate !== undefined) {
+      const oldFormatted = this.auditLogService.formatDate(
+        oldPayment.paymentDate,
+      );
+      const newFormatted = this.auditLogService.formatDate(
+        updatePaymentDto.paymentDate,
+      );
+      if (oldFormatted !== newFormatted) {
+        changes.paymentDate = { old: oldFormatted, new: newFormatted };
+      }
+    }
+
+    if (updatePaymentDto.investorId !== undefined) {
+      const newValue = updatePaymentDto.investorId || null;
+      if (this.auditLogService.hasChanged(oldPayment.investorId, newValue)) {
+        changes.investorId = { old: oldPayment.investorId, new: newValue };
+      }
+    }
+
+    if (
+      updatePaymentDto.comments !== undefined &&
+      this.auditLogService.hasChanged(
+        oldPayment.comments,
+        updatePaymentDto.comments,
+      )
+    ) {
+      changes.comments = {
+        old: oldPayment.comments,
+        new: updatePaymentDto.comments,
+      };
+    }
+
+    if (updatePaymentDto.notes !== undefined) {
+      const oldNotes = Array.isArray(oldPayment.notes)
+        ? oldPayment.notes.join('\n')
+        : '';
+      const newNotes = Array.isArray(updatePaymentDto.notes)
+        ? updatePaymentDto.notes.join('\n')
+        : '';
+      if (oldNotes !== newNotes) {
+        changes.notes = { old: oldNotes, new: newNotes };
+      }
+    }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'PAYMENT',
+      entityId: id,
+      changes: { updated: changes },
+      summary: {
+        amount: String(
+          this.auditLogService.formatDecimal(updatedPayment.amount),
+        ),
+        contractNumber: updatedPayment.deal.contractNumber,
+      },
+      previousState: oldPayment,
+      ipAddress,
+      userAgent,
+    });
+
     return {
       ...updatedPayment,
       amount: Number(updatedPayment.amount),
     };
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const payment = await this.prisma.payment.findUnique({
       where: { id },
       include: {
-        _count: { select: { documents: true } },
+        deal: { select: { id: true, contractNumber: true } },
+        documents: {
+          select: { id: true, storagePath: true },
+        },
       },
     });
 
-    if (!payment) {
-      throw new NotFoundException('Платеж не найден');
+    if (!payment) throw new NotFoundException('Платеж не найден');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.document.deleteMany({ where: { paymentId: id } });
+      await tx.payment.delete({ where: { id } });
+    });
+
+    for (const doc of payment.documents) {
+      try {
+        const absolutePath = path.join(process.cwd(), doc.storagePath);
+        await fs.unlink(absolutePath);
+      } catch (error) {
+        console.warn(`Не удалось удалить файл документа ${doc.id}:`, error);
+      }
     }
 
-    if (payment._count.documents > 0) {
-      throw new BadRequestException(
-        'Нельзя удалить платеж с прикрепленными документами. Сначала удалите документы.',
-      );
-    }
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'PAYMENT',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: {
+        amount: String(this.auditLogService.formatDecimal(payment.amount)),
+        contractNumber: payment.deal.contractNumber,
+      },
+      ipAddress,
+      userAgent,
+    });
 
-    await this.prisma.payment.delete({ where: { id } });
-
-    return { message: 'Платеж успешно удален' };
+    return { message: 'Платеж и его документы успешно удалены' };
   }
 }

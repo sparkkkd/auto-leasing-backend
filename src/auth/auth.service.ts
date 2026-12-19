@@ -44,21 +44,13 @@ export class AuthService {
 
     await this.saveRefreshToken(user.id, tokens.refreshToken);
 
-    this.auditLogService
-      .create({
-        userId: user.id,
-        action: 'LOGIN',
-        entityType: 'USER',
-        entityId: user.id,
-        changes: { login: user.login },
-        ipAddress,
-        userAgent,
-      })
-      .catch((error: unknown) => {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        console.error('Failed to write login audit log:', errorMessage);
-      });
+    await this.auditLogService.logAuth(
+      'LOGIN',
+      user.id,
+      user.login,
+      ipAddress,
+      userAgent,
+    );
 
     return {
       user: {
@@ -118,21 +110,19 @@ export class AuthService {
       where: { userId, token: refreshToken },
     });
 
-    this.auditLogService
-      .create({
-        userId,
-        action: 'LOGOUT',
-        entityType: 'USER',
-        entityId: userId,
-        ipAddress,
-        userAgent,
-      })
-      .catch((error: unknown) => {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { login: true },
+    });
+    const login = user?.login || 'unknown';
 
-        console.error('Failed to write logout audit log:', errorMessage);
-      });
+    await this.auditLogService.logAuth(
+      'LOGOUT',
+      userId,
+      login,
+      ipAddress,
+      userAgent,
+    );
   }
 
   async getMe(userId: string) {

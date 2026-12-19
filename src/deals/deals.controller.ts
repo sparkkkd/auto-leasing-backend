@@ -13,9 +13,11 @@ import { DealsService } from './deals.service';
 import { CreateDealDto, UpdateDealDto, FindAllDealsDto } from './dto';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
-import { Roles } from 'src/auth/decorators';
+import { CurrentUser, Roles } from 'src/auth/decorators';
 import { OverduePaymentDto } from './dto/overdue-payment.dto';
 import { OverdueInvestorPaymentDto } from 'src/investors/dto/overdue-investor-payment.dto';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
 
 @Controller('deals')
 @UseGuards(RolesGuard)
@@ -60,19 +62,46 @@ export class DealsController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  create(@Body() createDealDto: CreateDealDto) {
-    return this.dealsService.create(createDealDto);
+  create(
+    @Body() createDealDto: CreateDealDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.dealsService.create(
+      createDealDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  update(@Param('id') id: string, @Body() updateDealDto: UpdateDealDto) {
-    return this.dealsService.update(id, updateDealDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateDealDto: UpdateDealDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.dealsService.update(
+      id,
+      updateDealDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.dealsService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.dealsService.remove(id, userId, ipAddress, userAgent);
   }
 }

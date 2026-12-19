@@ -144,3 +144,25 @@ export interface DealResponse {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export type DealWithInvestors = {
+  contractNumber: string;
+  status: string;
+  term: number;
+  startDate: Date;
+  endDate: Date;
+  firstPayment: number | Prisma.Decimal;
+  monthlyPayment: number | Prisma.Decimal;
+  finalCarPrice: number | Prisma.Decimal;
+  clientTotalAmount: number | Prisma.Decimal;
+  comments: string | null;
+  notes: string[] | null;
+  dealInvestors: {
+    investorTotalAmount: number | Prisma.Decimal;
+    investor: {
+      firstName: string;
+      lastName: string;
+      middleName: string;
+    } | null;
+  }[];
+};

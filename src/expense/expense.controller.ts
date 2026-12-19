@@ -15,6 +15,8 @@ import { UpdateExpenseDto } from './dto/update-expense.dto';
 import { CurrentUser, Roles } from '../auth/decorators';
 import { ExpenseType, UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
 
 @Controller('expenses')
 @UseGuards(RolesGuard)
@@ -26,8 +28,17 @@ export class ExpenseController {
   create(
     @Body() createExpenseDto: CreateExpenseDto,
     @CurrentUser('id') authorId: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
   ) {
-    return this.expenseService.create(createExpenseDto, authorId);
+    return this.expenseService.create(
+      createExpenseDto,
+      authorId,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Get()
@@ -54,13 +65,30 @@ export class ExpenseController {
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  update(@Param('id') id: string, @Body() updateExpenseDto: UpdateExpenseDto) {
-    return this.expenseService.update(id, updateExpenseDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateExpenseDto: UpdateExpenseDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.expenseService.update(
+      id,
+      updateExpenseDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.expenseService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.expenseService.remove(id, userId, ipAddress, userAgent);
   }
 }

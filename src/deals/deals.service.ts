@@ -20,17 +20,25 @@ import {
   PaymentScheduleItem,
 } from './dto/payment-schedule.dto';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
-import { DealResponse, DealsListResponse } from './deals.types';
+import {
+  DealResponse,
+  DealsListResponse,
+  DealWithInvestors,
+} from './deals.types';
 import {
   InvestorPaymentScheduleDto,
   InvestorPaymentScheduleItem,
   InvestorPaymentSchedulesDto,
 } from 'src/investors/dto/investor-payment-schedule.dto';
 import { OverdueInvestorPaymentDto } from 'src/investors/dto/overdue-investor-payment.dto';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class DealsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(
     query: FindAllDealsDto,
@@ -337,7 +345,12 @@ export class DealsService {
     };
   }
 
-  async create(createDealDto: CreateDealDto) {
+  async create(
+    createDealDto: CreateDealDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const startDate = new Date(createDealDto.startDate);
     const endDate = new Date(createDealDto.endDate);
 
@@ -439,7 +452,12 @@ export class DealsService {
           dealInvestors: {
             include: {
               investor: {
-                select: { id: true, lastName: true, firstName: true },
+                select: {
+                  id: true,
+                  lastName: true,
+                  firstName: true,
+                  middleName: true,
+                },
               },
             },
           },
@@ -457,18 +475,68 @@ export class DealsService {
       return newDeal;
     });
 
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'DEAL',
+      entityId: deal.id,
+      changes: {
+        created: {
+          contractNumber: deal.contractNumber,
+          startDate: this.auditLogService.formatDate(deal.startDate),
+          endDate: this.auditLogService.formatDate(deal.endDate),
+          term: deal.term,
+          firstPayment: this.auditLogService.formatDecimal(deal.firstPayment),
+          monthlyPayment: this.auditLogService.formatDecimal(
+            deal.monthlyPayment,
+          ),
+          finalCarPrice: this.auditLogService.formatDecimal(deal.finalCarPrice),
+          clientTotalAmount: this.auditLogService.formatDecimal(
+            deal.clientTotalAmount,
+          ),
+          status: deal.status,
+          client: `${deal.client.lastName} ${deal.client.firstName}`,
+          investors: this.auditLogService.formatArray(
+            deal.dealInvestors,
+            (di) =>
+              `${di.investor.lastName} ${di.investor.firstName} ${di.investor.middleName} (${this.auditLogService.formatDecimal(di.investorTotalAmount).toLocaleString('ru-RU')} ₽)`,
+          ),
+        },
+      },
+      summary: { contractNumber: deal.contractNumber },
+      ipAddress,
+      userAgent,
+    });
+
     return deal;
   }
 
-  async update(id: string, updateDealDto: UpdateDealDto) {
-    const deal = await this.prisma.deal.findUnique({
+  async update(
+    id: string,
+    updateDealDto: UpdateDealDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldDeal = await this.prisma.deal.findUnique({
       where: { id },
       include: {
-        dealInvestors: { select: { id: true, investorId: true } },
+        dealInvestors: {
+          include: {
+            investor: {
+              select: {
+                id: true,
+                lastName: true,
+                firstName: true,
+                middleName: true,
+              },
+            },
+          },
+        },
       },
     });
 
-    if (!deal) {
+    if (!oldDeal) {
       throw new NotFoundException('Сделка не найдена');
     }
 
@@ -485,8 +553,8 @@ export class DealsService {
         : undefined,
     };
 
-    const startDate = data.startDate ?? deal.startDate;
-    const endDate = data.endDate ?? deal.endDate;
+    const startDate = data.startDate ?? oldDeal.startDate;
+    const endDate = data.endDate ?? oldDeal.endDate;
 
     if (endDate <= startDate) {
       throw new BadRequestException(
@@ -496,7 +564,7 @@ export class DealsService {
 
     if (
       updateDealDto.contractNumber &&
-      updateDealDto.contractNumber !== deal.contractNumber
+      updateDealDto.contractNumber !== oldDeal.contractNumber
     ) {
       const existingDeal = await this.prisma.deal.findUnique({
         where: { contractNumber: updateDealDto.contractNumber },
@@ -521,18 +589,25 @@ export class DealsService {
     const shouldReleaseCar =
       updateDealDto.status !== undefined &&
       RELEASE_CAR_STATUSES.includes(updateDealDto.status) &&
-      !RELEASE_CAR_STATUSES.includes(deal.status);
+      !RELEASE_CAR_STATUSES.includes(oldDeal.status);
 
     const shouldRestoreCar =
       updateDealDto.status !== undefined &&
       ACTIVE_CAR_STATUSES.includes(updateDealDto.status) &&
-      RELEASE_CAR_STATUSES.includes(deal.status);
+      RELEASE_CAR_STATUSES.includes(oldDeal.status);
 
     const includeRelations = {
       client: { select: { id: true, firstName: true, lastName: true } },
       dealInvestors: {
         include: {
-          investor: { select: { id: true, lastName: true, firstName: true } },
+          investor: {
+            select: {
+              id: true,
+              lastName: true,
+              firstName: true,
+              middleName: true,
+            },
+          },
         },
       },
       car: { select: { id: true, make: true, model: true, vin: true } },
@@ -586,38 +661,57 @@ export class DealsService {
       }
     };
 
+    let updatedDeal: DealWithInvestors;
+
     if (shouldReleaseCar) {
-      return this.prisma.$transaction(async (tx) => {
+      updatedDeal = (await this.prisma.$transaction(async (tx) => {
         await tx.deal.update({ where: { id }, data });
         await processDealInvestors(tx);
         await tx.car.update({
-          where: { id: deal.carId },
+          where: { id: oldDeal.carId },
           data: { status: CarStatus.IN_STOCK, clientId: null },
         });
         return tx.deal.findUnique({ where: { id }, include: includeRelations });
-      });
-    }
-
-    if (shouldRestoreCar) {
-      return this.prisma.$transaction(async (tx) => {
+      })) as DealWithInvestors;
+    } else if (shouldRestoreCar) {
+      updatedDeal = (await this.prisma.$transaction(async (tx) => {
         await tx.deal.update({ where: { id }, data });
         await processDealInvestors(tx);
         await tx.car.update({
-          where: { id: deal.carId },
-          data: { status: CarStatus.IN_WORK, clientId: deal.clientId },
+          where: { id: oldDeal.carId },
+          data: { status: CarStatus.IN_WORK, clientId: oldDeal.clientId },
         });
         return tx.deal.findUnique({ where: { id }, include: includeRelations });
-      });
+      })) as DealWithInvestors;
+    } else {
+      updatedDeal = (await this.prisma.$transaction(async (tx) => {
+        await tx.deal.update({ where: { id }, data });
+        await processDealInvestors(tx);
+        return tx.deal.findUnique({ where: { id }, include: includeRelations });
+      })) as DealWithInvestors;
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      await tx.deal.update({ where: { id }, data });
-      await processDealInvestors(tx);
-      return tx.deal.findUnique({ where: { id }, include: includeRelations });
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'DEAL',
+      entityId: id,
+      changes: this.buildDealChanges(oldDeal, updateDealDto, updatedDeal),
+      summary: { contractNumber: updatedDeal.contractNumber },
+      previousState: oldDeal,
+      ipAddress,
+      userAgent,
     });
+
+    return updatedDeal;
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const deal = await this.prisma.deal.findUnique({
       where: { id },
       include: {
@@ -642,6 +736,17 @@ export class DealsService {
         where: { id: deal.carId },
         data: { status: CarStatus.IN_STOCK, clientId: null },
       });
+    });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'DEAL',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: { contractNumber: deal.contractNumber },
+      ipAddress,
+      userAgent,
     });
 
     return { message: 'Сделка успешно удалена' };
@@ -1256,5 +1361,135 @@ export class DealsService {
       endDate: deal.endDate,
       payments: schedulePayments,
     };
+  }
+
+  private buildDealChanges(
+    oldDeal: DealWithInvestors,
+    dto: UpdateDealDto,
+    newDeal: DealWithInvestors,
+  ): Record<string, unknown> {
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+    if (
+      dto.contractNumber !== undefined &&
+      this.auditLogService.hasChanged(
+        oldDeal.contractNumber,
+        dto.contractNumber,
+      )
+    ) {
+      changes.contractNumber = {
+        old: oldDeal.contractNumber,
+        new: dto.contractNumber,
+      };
+    }
+
+    if (
+      dto.status !== undefined &&
+      this.auditLogService.hasChanged(oldDeal.status, dto.status)
+    ) {
+      changes.status = { old: oldDeal.status, new: dto.status };
+    }
+
+    if (
+      dto.term !== undefined &&
+      this.auditLogService.hasChanged(oldDeal.term, dto.term)
+    ) {
+      changes.term = { old: oldDeal.term, new: dto.term };
+    }
+
+    if (dto.startDate !== undefined) {
+      const oldFormatted = this.auditLogService.formatDate(oldDeal.startDate);
+      const newFormatted = this.auditLogService.formatDate(dto.startDate);
+      if (oldFormatted !== newFormatted) {
+        changes.startDate = { old: oldFormatted, new: newFormatted };
+      }
+    }
+
+    if (dto.endDate !== undefined) {
+      const oldFormatted = this.auditLogService.formatDate(oldDeal.endDate);
+      const newFormatted = this.auditLogService.formatDate(dto.endDate);
+      if (oldFormatted !== newFormatted) {
+        changes.endDate = { old: oldFormatted, new: newFormatted };
+      }
+    }
+
+    if (dto.firstPayment !== undefined) {
+      const oldNum = this.auditLogService.formatDecimal(oldDeal.firstPayment);
+      if (oldNum !== dto.firstPayment) {
+        changes.firstPayment = { old: oldNum, new: dto.firstPayment };
+      }
+    }
+
+    if (dto.monthlyPayment !== undefined) {
+      const oldNum = this.auditLogService.formatDecimal(oldDeal.monthlyPayment);
+      if (oldNum !== dto.monthlyPayment) {
+        changes.monthlyPayment = { old: oldNum, new: dto.monthlyPayment };
+      }
+    }
+
+    if (dto.finalCarPrice !== undefined) {
+      const oldNum = this.auditLogService.formatDecimal(oldDeal.finalCarPrice);
+      if (oldNum !== dto.finalCarPrice) {
+        changes.finalCarPrice = { old: oldNum, new: dto.finalCarPrice };
+      }
+    }
+
+    if (dto.clientTotalAmount !== undefined) {
+      const oldNum = this.auditLogService.formatDecimal(
+        oldDeal.clientTotalAmount,
+      );
+      if (oldNum !== dto.clientTotalAmount) {
+        changes.clientTotalAmount = { old: oldNum, new: dto.clientTotalAmount };
+      }
+    }
+
+    if (dto.investors) {
+      const oldInvestorsStr = this.auditLogService.formatArray(
+        oldDeal.dealInvestors,
+        (di) => {
+          const name =
+            `${di.investor?.lastName || ''} ${di.investor?.firstName || ''}`.trim();
+          const amount = this.auditLogService
+            .formatDecimal(di.investorTotalAmount)
+            .toLocaleString('ru-RU');
+          return `${name} (${amount} ₽)`;
+        },
+      );
+
+      const newInvestorsStr = this.auditLogService.formatArray(
+        newDeal.dealInvestors,
+        (di) => {
+          const name =
+            `${di.investor?.lastName || ''} ${di.investor?.firstName || ''}`.trim();
+          const amount = this.auditLogService
+            .formatDecimal(di.investorTotalAmount)
+            .toLocaleString('ru-RU');
+          return `${name} (${amount} ₽)`;
+        },
+      );
+
+      if (oldInvestorsStr !== newInvestorsStr) {
+        changes.investors = { old: oldInvestorsStr, new: newInvestorsStr };
+      }
+    }
+
+    if (
+      dto.comments !== undefined &&
+      this.auditLogService.hasChanged(oldDeal.comments, dto.comments)
+    ) {
+      changes.comments = { old: oldDeal.comments, new: dto.comments };
+    }
+
+    if (dto.notes !== undefined) {
+      const oldNotes = Array.isArray(oldDeal.notes)
+        ? oldDeal.notes.join('\n')
+        : '';
+      const newNotes = Array.isArray(dto.notes) ? dto.notes.join('\n') : '';
+      if (oldNotes !== newNotes) {
+        changes.notes = { old: oldNotes, new: newNotes };
+      }
+    }
+
+    return { updated: changes };
   }
 }

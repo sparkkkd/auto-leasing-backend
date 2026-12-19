@@ -1,46 +1,46 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, EntityType, Prisma } from '@prisma/client';
-
 import { PrismaService } from 'prisma/prisma.service';
+import { GetAuditLogsDto } from './dto/get-audit-logs.dto';
 
-import type {
-  AuditListReponse,
-  AuditResponse,
-  RecentAuditReponse,
-} from './types';
-import type { PaginatedResponse } from 'src/common/types/paginated-response.type';
-import { FindAllAuditLogsDto } from './dto';
+export interface AuditLogParams {
+  userId?: string;
+  action: AuditAction;
+  entityType: EntityType;
+  entityId: string;
+  changes: Record<string, unknown>;
+  summary?: Record<string, string> | null;
+  previousState?: Record<string, unknown> | null;
+  ipAddress?: string;
+  userAgent?: string;
+}
 
 @Injectable()
 export class AuditLogService {
   constructor(private prisma: PrismaService) {}
 
-  async findAll(
-    query: FindAllAuditLogsDto,
-  ): Promise<PaginatedResponse<AuditListReponse>> {
-    const {
-      userId,
-      entityId,
-      entityType,
-      action,
-      dateFrom,
-      dateTo,
-      page = 1,
-      limit = 50,
-    } = query;
+  async findAll(query: GetAuditLogsDto) {
+    const page = query.page || 1;
+    const limit = query.limit || 20;
     const skip = (page - 1) * limit;
 
     const where: Prisma.AuditLogWhereInput = {};
 
-    if (userId) where.userId = userId;
-    if (entityId) where.entityId = entityId;
-    if (entityType) where.entityType = entityType;
-    if (action) where.action = action;
+    if (query.entityType) where.entityType = query.entityType;
+    if (query.entityId) where.entityId = query.entityId;
+    if (query.action) where.action = query.action;
+    if (query.userId) where.userId = query.userId;
 
-    if (dateFrom || dateTo) {
+    if (query.dateFrom || query.dateTo) {
       where.createdAt = {};
-      if (dateFrom) where.createdAt.gte = new Date(dateFrom);
-      if (dateTo) where.createdAt.lte = new Date(dateTo);
+      if (query.dateFrom) {
+        const from = new Date(query.dateFrom);
+        if (!isNaN(from.getTime())) where.createdAt.gte = from;
+      }
+      if (query.dateTo) {
+        const to = new Date(query.dateTo);
+        if (!isNaN(to.getTime())) where.createdAt.lte = to;
+      }
     }
 
     const [logs, total] = await Promise.all([
@@ -55,21 +55,28 @@ export class AuditLogService {
           entityType: true,
           entityId: true,
           summary: true,
+          createdAt: true,
           user: {
             select: {
+              id: true,
+              login: true,
               name: true,
               role: true,
             },
           },
-          changes: true,
-          createdAt: true,
         },
       }),
       this.prisma.auditLog.count({ where }),
     ]);
 
     return {
-      data: logs,
+      data: logs.map((log) => ({
+        ...log,
+        entityDisplayName: this.buildEntityDisplayName(
+          log.entityType,
+          this.asSummary(log.summary),
+        ),
+      })),
       total,
       page,
       limit,
@@ -77,181 +84,298 @@ export class AuditLogService {
     };
   }
 
-  async findOne(id: string): Promise<AuditResponse> {
+  async findOne(id: string) {
     const log = await this.prisma.auditLog.findUnique({
       where: { id },
-      select: {
-        id: true,
-        action: true,
-        entityType: true,
-        entityId: true,
-        changes: true,
-        summary: true,
-        previousState: true,
+      include: {
         user: {
           select: {
             id: true,
+            login: true,
             name: true,
             role: true,
-            login: true,
-            isActive: true,
           },
         },
-        ipAddress: true,
-        userAgent: true,
-        createdAt: true,
       },
     });
 
     if (!log) {
-      throw new NotFoundException('Запись в журнале не найдена');
+      throw new NotFoundException('Запись не найдена в журнале');
     }
 
-    return log;
+    return {
+      ...log,
+      entityDisplayName: this.buildEntityDisplayName(
+        log.entityType,
+        this.asSummary(log.summary),
+      ),
+    };
   }
 
-  async getRecent(limit = 10): Promise<RecentAuditReponse[]> {
+  async getRecent(limit: number = 10) {
+    const safeLimit = Math.min(Math.max(1, limit), 50);
+
     const logs = await this.prisma.auditLog.findMany({
-      take: limit,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
         action: true,
         entityType: true,
+        entityId: true,
         summary: true,
-        user: {
-          select: { name: true },
-        },
         createdAt: true,
+        user: {
+          select: { id: true, login: true, name: true, role: true },
+        },
       },
     });
 
     return logs.map((log) => ({
-      id: log.id,
-      action: log.action,
-      entityType: log.entityType,
-      summary: (log.summary as Record<string, string>) ?? null,
-      userName: log.user.name,
-      createdAt: log.createdAt,
+      ...log,
+      entityDisplayName: this.buildEntityDisplayName(
+        log.entityType,
+        this.asSummary(log.summary),
+      ),
     }));
   }
 
-  async create(data: {
-    userId: string;
-    action: AuditAction;
-    entityType: EntityType;
-    entityId: string;
-    changes?: Prisma.InputJsonValue;
-    summary?: Record<string, string> | null;
-    previousState?: Record<string, string> | null;
-    ipAddress?: string;
-    userAgent?: string;
-  }) {
-    return this.prisma.auditLog.create({
-      data: {
-        userId: data.userId,
-        action: data.action,
-        entityType: data.entityType,
-        entityId: data.entityId,
-        changes: data.changes ?? {},
-        summary: data.summary ?? Prisma.JsonNull,
-        previousState: data.previousState ?? Prisma.JsonNull,
-        ipAddress: data.ipAddress,
-        userAgent: data.userAgent,
-      },
+  async log(params: AuditLogParams) {
+    try {
+      return await this.prisma.auditLog.create({
+        data: {
+          userId: params.userId || null,
+          action: params.action,
+          entityType: params.entityType,
+          entityId: params.entityId,
+          changes: params.changes as Prisma.InputJsonValue,
+          summary: params.summary ?? Prisma.JsonNull,
+          previousState: params.previousState
+            ? this.serializeState(params.previousState)
+            : Prisma.JsonNull,
+          ipAddress: params.ipAddress,
+          userAgent: params.userAgent,
+        },
+      });
+    } catch (error) {
+      console.error('[AuditLog] Failed to write audit log:', error);
+    }
+  }
+
+  async logAuth(
+    action: 'LOGIN' | 'LOGOUT',
+    userId: string,
+    login: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    return this.log({
+      userId,
+      action,
+      entityType: 'USER',
+      entityId: userId,
+      changes: { [action.toLowerCase()]: { userId, login } },
+      summary: { login },
+      ipAddress,
+      userAgent,
     });
   }
 
-  async resolveEntityNames(
-    idsByField: Record<string, string[]>,
-  ): Promise<Record<string, Record<string, string>>> {
-    const result: Record<string, Record<string, string>> = {};
+  async logActivation(
+    action: 'ACTIVATE' | 'DEACTIVATE',
+    userId: string,
+    targetUserId: string,
+    targetUserLogin: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    return this.log({
+      userId,
+      action,
+      entityType: 'USER',
+      entityId: targetUserId,
+      changes: { activation: { isActive: action === 'ACTIVATE' } },
+      summary: { login: targetUserLogin },
+      ipAddress,
+      userAgent,
+    });
+  }
 
-    const promises = Object.entries(idsByField).map(
-      async ([fieldName, ids]) => {
-        const names: Record<string, string> = {};
+  private buildEntityDisplayName(
+    entityType: EntityType,
+    summary: Record<string, string> | null,
+  ): string {
+    if (!summary) return `#${entityType}`;
 
-        if (ids.length === 0) return { fieldName, names };
-
-        switch (fieldName) {
-          case 'clientId': {
-            const clients = await this.prisma.client.findMany({
-              where: { id: { in: ids } },
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                middleName: true,
-              },
-            });
-            for (const c of clients) {
-              names[c.id] = [c.lastName, c.firstName, c.middleName]
-                .filter(Boolean)
-                .join(' ');
-            }
-            break;
-          }
-          case 'carId': {
-            const cars = await this.prisma.car.findMany({
-              where: { id: { in: ids } },
-              select: { id: true, make: true, model: true, year: true },
-            });
-            for (const c of cars) {
-              names[c.id] = `${c.make} ${c.model} ${c.year}`;
-            }
-            break;
-          }
-          case 'dealId': {
-            const deals = await this.prisma.deal.findMany({
-              where: { id: { in: ids } },
-              select: { id: true, contractNumber: true },
-            });
-            for (const d of deals) {
-              names[d.id] = d.contractNumber;
-            }
-            break;
-          }
-          case 'investorId': {
-            const investors = await this.prisma.investor.findMany({
-              where: { id: { in: ids } },
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                middleName: true,
-              },
-            });
-            for (const i of investors) {
-              names[i.id] = `${i.lastName} ${i.firstName} ${i.middleName}`;
-            }
-            break;
-          }
-          case 'paymentId': {
-            const payments = await this.prisma.payment.findMany({
-              where: { id: { in: ids } },
-              select: {
-                id: true,
-                deal: { select: { contractNumber: true } },
-                amount: true,
-              },
-            });
-            for (const p of payments) {
-              names[p.id] = `${p.deal.contractNumber} · ${String(p.amount)} ₽`;
-            }
-            break;
-          }
+    switch (entityType) {
+      case 'CAR': {
+        const carParts = [summary.make, summary.model].filter(Boolean);
+        const plate = summary.licensePlate;
+        if (carParts.length > 0) {
+          return plate && plate !== 'Без номера'
+            ? `${carParts.join(' ')} (${plate})`
+            : carParts.join(' ');
         }
+        return 'Автомобиль';
+      }
 
-        return { fieldName, names };
-      },
-    );
+      case 'DEAL': {
+        return summary.contractNumber || 'Сделка';
+      }
 
-    const results = await Promise.all(promises);
+      case 'CLIENT': {
+        const clientParts = [
+          summary.lastName,
+          summary.firstName,
+          summary.middleName,
+        ].filter(Boolean);
+        return clientParts.length > 0 ? clientParts.join(' ') : 'Клиент';
+      }
 
-    for (const { fieldName, names } of results) {
-      result[fieldName] = names;
+      case 'INVESTOR': {
+        const investorParts = [
+          summary.lastName,
+          summary.firstName,
+          summary.middleName,
+        ].filter(Boolean);
+        return investorParts.length > 0 ? investorParts.join(' ') : 'Инвестор';
+      }
+
+      case 'PAYMENT': {
+        const amount = summary.amount
+          ? `${Number(summary.amount).toLocaleString('ru-RU')} ₽`
+          : 'Платеж';
+        return summary.contractNumber
+          ? `${amount} по ${summary.contractNumber}`
+          : amount;
+      }
+
+      case 'DOCUMENT': {
+        return summary.originalName || 'Документ';
+      }
+
+      case 'EXPENSE': {
+        const expAmount = summary.amount
+          ? `${Number(summary.amount).toLocaleString('ru-RU')} ₽`
+          : 'Расход';
+        return summary.expenseType
+          ? `${expAmount} (${summary.expenseType})`
+          : expAmount;
+      }
+
+      case 'USER': {
+        return summary.login || summary.name || 'Пользователь';
+      }
+
+      default: {
+        return `#${String(entityType)}`;
+      }
+    }
+  }
+
+  hasChanged(oldValue: unknown, newValue: unknown): boolean {
+    return this.normalize(oldValue) !== this.normalize(newValue);
+  }
+
+  formatDate(value: unknown): string {
+    if (!value) return '';
+
+    if (value instanceof Date) {
+      if (isNaN(value.getTime())) return '';
+      const day = String(value.getDate()).padStart(2, '0');
+      const month = String(value.getMonth() + 1).padStart(2, '0');
+      const year = value.getFullYear();
+      return `${day}.${month}.${year}`;
     }
 
-    return result;
+    if (typeof value === 'string') {
+      const dateStr = value.trim();
+
+      if (/^\d{2}\.\d{2}\.\d{4}$/.test(dateStr)) {
+        return dateStr;
+      }
+
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      return `${day}.${month}.${year}`;
+    }
+
+    if (typeof value === 'number') {
+      const d = new Date(value);
+      if (isNaN(d.getTime())) return '';
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      return `${day}.${month}.${year}`;
+    }
+
+    return '';
+  }
+
+  formatDecimal(value: unknown): number {
+    if (value === null || value === undefined) return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string') return Number(value);
+    if (
+      typeof value === 'object' &&
+      's' in value &&
+      'e' in value &&
+      'c' in value
+    ) {
+      return Number(value);
+    }
+    return Number(value);
+  }
+
+  formatArray<T>(items: T[], formatter: (item: T) => string): string {
+    if (!items || items.length === 0) return '';
+    return items.map(formatter).join(', ');
+  }
+
+  private normalize(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '';
+    if (typeof value === 'number' || typeof value === 'boolean')
+      return String(value);
+    if (value instanceof Date) return value.toISOString();
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      const num = Number(trimmed);
+      if (!isNaN(num) && trimmed !== '') return String(num);
+      return trimmed;
+    }
+    if (
+      typeof value === 'object' &&
+      's' in value &&
+      'e' in value &&
+      'c' in value
+    ) {
+      return String(Number(value));
+    }
+    return JSON.stringify(value);
+  }
+
+  private serializeState(
+    state: Record<string, unknown>,
+  ): Record<string, string> {
+    const serialized: Record<string, string> = {};
+    for (const [key, value] of Object.entries(state)) {
+      if (value !== null && value !== undefined) {
+        serialized[key] = this.normalize(value);
+      }
+    }
+    return serialized;
+  }
+
+  private asSummary(
+    value: Prisma.JsonValue | null | undefined,
+  ): Record<string, string> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+    return value as Record<string, string>;
   }
 }

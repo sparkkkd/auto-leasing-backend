@@ -13,13 +13,17 @@ import { PrismaService } from 'prisma/prisma.service';
 import { UploadedFile } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class DocumentsService {
   private readonly uploadDir = path.join(process.cwd(), 'uploads');
 
-  constructor(private prisma: PrismaService) {
-    this.ensureUploadDir();
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {
+    void this.ensureUploadDir();
   }
 
   private async ensureUploadDir() {
@@ -34,7 +38,13 @@ export class DocumentsService {
     return path.join(process.cwd(), storagePath);
   }
 
-  async upload(file: UploadedFile, dto: UploadDocumentDto) {
+  async upload(
+    file: UploadedFile,
+    dto: UploadDocumentDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     if (
       !dto.carId &&
       !dto.dealId &&
@@ -101,6 +111,28 @@ export class DocumentsService {
         car: { select: { id: true, make: true, model: true } },
         deal: { select: { id: true, contractNumber: true } },
       },
+    });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'DOCUMENT',
+      entityId: document.id,
+      changes: {
+        created: {
+          originalName: document.originalName,
+          type: document.type,
+          expiresAt: this.auditLogService.formatDate(document.expiresAt),
+          carId: document.carId,
+          clientId: document.clientId,
+          investorId: document.investorId,
+          dealId: document.dealId,
+          paymentId: document.paymentId,
+        },
+      },
+      summary: { originalName: document.originalName },
+      ipAddress,
+      userAgent,
     });
 
     return document;
@@ -267,14 +299,16 @@ export class DocumentsService {
     }
   }
 
-  async update(id: string, dto: UpdateDocumentDto, file?: UploadedFile) {
-    const document = await this.prisma.document.findUnique({
-      where: { id },
-    });
-
-    if (!document) {
-      throw new NotFoundException('Документ не найден');
-    }
+  async update(
+    id: string,
+    dto: UpdateDocumentDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+    file?: UploadedFile,
+  ) {
+    const oldDoc = await this.prisma.document.findUnique({ where: { id } });
+    if (!oldDoc) throw new NotFoundException('Документ не найден');
 
     if (dto.carId) {
       const car = await this.prisma.car.findUnique({
@@ -311,15 +345,15 @@ export class DocumentsService {
       if (!investor) throw new NotFoundException('Инвестор не найден');
     }
 
-    let newStoragePath = document.storagePath;
-    let newFileName = document.fileName;
-    let newOriginalName = document.originalName;
-    let newMimeType = document.mimeType;
-    let newSize = document.size;
+    let newStoragePath = oldDoc.storagePath;
+    let newFileName = oldDoc.fileName;
+    let newOriginalName = oldDoc.originalName;
+    let newMimeType = oldDoc.mimeType;
+    let newSize = oldDoc.size;
 
     if (file) {
       try {
-        const oldAbsolutePath = this.getAbsolutePath(document.storagePath);
+        const oldAbsolutePath = this.getAbsolutePath(oldDoc.storagePath);
         await fs.unlink(oldAbsolutePath);
       } catch {
         //
@@ -338,7 +372,7 @@ export class DocumentsService {
       await fs.writeFile(absolutePath, file.buffer);
     }
 
-    return this.prisma.document.update({
+    const updatedDoc = await this.prisma.document.update({
       where: { id },
       data: {
         type: dto.type,
@@ -388,9 +422,83 @@ export class DocumentsService {
         },
       },
     });
+
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+    const simpleFields = ['type', 'comments'] as const;
+    for (const field of simpleFields) {
+      if (
+        dto[field] !== undefined &&
+        this.auditLogService.hasChanged(oldDoc[field], dto[field])
+      ) {
+        changes[field] = { old: oldDoc[field], new: dto[field] };
+      }
+    }
+
+    if (dto.expiresAt !== undefined) {
+      const oldFormatted = this.auditLogService.formatDate(oldDoc.expiresAt);
+      const newFormatted = this.auditLogService.formatDate(dto.expiresAt);
+      if (oldFormatted !== newFormatted) {
+        changes.expiresAt = { old: oldFormatted, new: newFormatted };
+      }
+    }
+
+    const relationFields = [
+      'carId',
+      'clientId',
+      'investorId',
+      'dealId',
+      'paymentId',
+    ] as const;
+    for (const field of relationFields) {
+      if (
+        dto[field] !== undefined &&
+        this.auditLogService.hasChanged(oldDoc[field], dto[field])
+      ) {
+        changes[field] = { old: oldDoc[field], new: dto[field] };
+      }
+    }
+
+    if (file) {
+      changes.originalName = {
+        old: oldDoc.originalName,
+        new: updatedDoc.originalName,
+      };
+      changes.mimeType = { old: oldDoc.mimeType, new: updatedDoc.mimeType };
+      changes.size = { old: oldDoc.size, new: updatedDoc.size };
+    }
+
+    if (dto.notes !== undefined) {
+      const oldNotes = Array.isArray(oldDoc.notes)
+        ? oldDoc.notes.join('\n')
+        : '';
+      const newNotes = Array.isArray(dto.notes) ? dto.notes.join('\n') : '';
+      if (oldNotes !== newNotes) {
+        changes.notes = { old: oldNotes, new: newNotes };
+      }
+    }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'DOCUMENT',
+      entityId: id,
+      changes: { updated: changes },
+      summary: { originalName: updatedDoc.originalName },
+      previousState: oldDoc,
+      ipAddress,
+      userAgent,
+    });
+
+    return updatedDoc;
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const document = await this.prisma.document.findUnique({
       where: { id },
     });
@@ -407,6 +515,17 @@ export class DocumentsService {
     }
 
     await this.prisma.document.delete({ where: { id } });
+
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'DOCUMENT',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: { originalName: document.originalName },
+      ipAddress,
+      userAgent,
+    });
 
     return { message: 'Документ успешно удален' };
   }

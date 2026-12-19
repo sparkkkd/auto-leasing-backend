@@ -13,9 +13,11 @@ import { ClientsService } from './clients.service';
 import { CreateClientDto, UpdateClientDto, FindAllClientsDto } from './dto';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from 'src/auth/guards';
-import { Roles } from 'src/auth/decorators';
+import { CurrentUser, Roles } from 'src/auth/decorators';
 import { DealsService } from 'src/deals/deals.service';
 import { ClientPaymentSchedulesDto } from 'src/deals/dto/payment-schedule.dto';
+import { IpAddress } from 'src/common/decorators/ip-address.decorator';
+import { UserAgent } from 'src/common/decorators/user-agent.decorator';
 
 @Controller('clients')
 @UseGuards(RolesGuard)
@@ -39,20 +41,47 @@ export class ClientsController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  create(@Body() createClientDto: CreateClientDto) {
-    return this.clientsService.create(createClientDto);
+  create(
+    @Body() createClientDto: CreateClientDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.clientsService.create(
+      createClientDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
-    return this.clientsService.update(id, updateClientDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateClientDto: UpdateClientDto,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.clientsService.update(
+      id,
+      updateClientDto,
+      userId,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  remove(@Param('id') id: string) {
-    return this.clientsService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @IpAddress() ipAddress: string | undefined,
+    @UserAgent() userAgent: string | undefined,
+  ) {
+    return this.clientsService.remove(id, userId, ipAddress, userAgent);
   }
 
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)

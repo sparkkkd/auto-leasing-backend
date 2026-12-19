@@ -1,9 +1,9 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Param,
-  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -14,7 +14,7 @@ import { Roles } from 'src/auth/decorators';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
 
 import { AuditLogService } from './audit-log.service';
-import { FindAllAuditLogsDto } from './dto';
+import { GetAuditLogsDto } from './dto/get-audit-logs.dto';
 
 @Controller('audit-logs')
 @UseGuards(RolesGuard)
@@ -23,27 +23,27 @@ export class AuditLogController {
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-  findAll(@Query() query: FindAllAuditLogsDto) {
+  async findAll(@Query() query: GetAuditLogsDto) {
     return this.auditLogService.findAll(query);
-  }
-
-  @Get('recent')
-  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-  getRecent(@Query('limit') limit?: string) {
-    const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.auditLogService.getRecent(limitNum);
-  }
-
-  @Post('resolve-entities')
-  async resolveEntityNames(
-    @Body() body: { idsByField: Record<string, string[]> },
-  ) {
-    return this.auditLogService.resolveEntityNames(body.idsByField);
   }
 
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-  findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string) {
     return this.auditLogService.findOne(id);
+  }
+
+  @Get('recent')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
+  async getRecent(@Query('limit') limit?: string) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+
+    if (isNaN(limitNum) || limitNum < 1 || limitNum > 50) {
+      throw new BadRequestException(
+        'Параметр limit должен быть числом от 1 до 50',
+      );
+    }
+
+    return this.auditLogService.getRecent(limitNum);
   }
 }

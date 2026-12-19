@@ -9,10 +9,14 @@ import { CreateClientDto, UpdateClientDto, FindAllClientsDto } from './dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { PaginatedResponse } from 'src/common/types/paginated-response.type';
 import { ClientResponse, ClientsListResponse } from './clients.types';
+import { AuditLogService } from 'src/audit-log/audit-log.service';
 
 @Injectable()
 export class ClientsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async findAll(
     query: FindAllClientsDto,
@@ -188,7 +192,12 @@ export class ClientsService {
     return client;
   }
 
-  async create(createClientDto: CreateClientDto) {
+  async create(
+    createClientDto: CreateClientDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     if (createClientDto.email) {
       const existing = await this.prisma.client.findUnique({
         where: { email: createClientDto.email },
@@ -199,37 +208,114 @@ export class ClientsService {
       }
     }
 
-    return this.prisma.client.create({
+    const client = await this.prisma.client.create({
       data: createClientDto,
     });
-  }
 
-  async update(id: string, updateClientDto: UpdateClientDto) {
-    const client = await this.prisma.client.findUnique({
-      where: { id },
+    await this.auditLogService.log({
+      userId,
+      action: 'CREATE',
+      entityType: 'CLIENT',
+      entityId: client.id,
+      changes: { created: createClientDto },
+      summary: {
+        firstName: client.firstName,
+        lastName: client.lastName,
+        middleName: client.middleName || '',
+      },
+      ipAddress,
+      userAgent,
     });
 
-    if (!client) {
-      throw new NotFoundException('Клиент не найден');
-    }
+    return client;
+  }
 
-    if (updateClientDto.email && updateClientDto.email !== client.email) {
+  async update(
+    id: string,
+    updateClientDto: UpdateClientDto,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const oldClient = await this.prisma.client.findUnique({ where: { id } });
+    if (!oldClient) throw new NotFoundException('Клиент не найден');
+
+    if (updateClientDto.email && updateClientDto.email !== oldClient.email) {
       const existing = await this.prisma.client.findUnique({
         where: { email: updateClientDto.email },
       });
-
       if (existing) {
         throw new ConflictException('Клиент с таким email уже существует');
       }
     }
 
-    return this.prisma.client.update({
+    const updatedClient = await this.prisma.client.update({
       where: { id },
       data: updateClientDto,
     });
+
+    const changes: Record<string, { old: any; new: any }> = {};
+
+    const simpleFields = [
+      'firstName',
+      'lastName',
+      'middleName',
+      'phone',
+      'email',
+      'passportData',
+      'address',
+      'comments',
+    ] as const;
+
+    for (const field of simpleFields) {
+      if (
+        updateClientDto[field] !== undefined &&
+        this.auditLogService.hasChanged(
+          oldClient[field],
+          updateClientDto[field],
+        )
+      ) {
+        changes[field] = { old: oldClient[field], new: updateClientDto[field] };
+      }
+    }
+
+    if (updateClientDto.notes !== undefined) {
+      const oldNotes = Array.isArray(oldClient.notes)
+        ? oldClient.notes.join('\n')
+        : '';
+      const newNotes = Array.isArray(updateClientDto.notes)
+        ? updateClientDto.notes.join('\n')
+        : '';
+      if (oldNotes !== newNotes) {
+        changes.notes = { old: oldNotes, new: newNotes };
+      }
+    }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'UPDATE',
+      entityType: 'CLIENT',
+      entityId: id,
+      changes: { updated: changes },
+      summary: {
+        firstName: updatedClient.firstName,
+        lastName: updatedClient.lastName,
+        middleName: updatedClient.middleName || '',
+      },
+      previousState: oldClient,
+      ipAddress,
+      userAgent,
+    });
+
+    return updatedClient;
   }
 
-  async remove(id: string) {
+  async remove(
+    id: string,
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const client = await this.prisma.client.findUnique({
       where: { id },
       include: {
@@ -253,6 +339,21 @@ export class ClientsService {
         'Нельзя удалить клиента с активными или черновыми сделками',
       );
     }
+
+    await this.auditLogService.log({
+      userId,
+      action: 'DELETE',
+      entityType: 'CLIENT',
+      entityId: id,
+      changes: { deleted: { id } },
+      summary: {
+        firstName: client.firstName,
+        lastName: client.lastName,
+        middleName: client.middleName || '',
+      },
+      ipAddress,
+      userAgent,
+    });
 
     await this.prisma.client.delete({ where: { id } });
 
