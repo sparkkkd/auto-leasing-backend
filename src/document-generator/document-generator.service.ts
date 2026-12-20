@@ -255,7 +255,7 @@ export class DocumentGeneratorService {
       : new Date(deal.startDate);
     baseDate.setUTCHours(0, 0, 0, 0);
 
-    const monthlyInvestorPayment = Number(deal.finalCarPrice) / deal.term;
+    const monthlyInvestorPayment = Number(dealInvestor.investorMonthlyPayment);
 
     const paidMonths = new Set<number>();
     for (const p of deal.payments) {
@@ -308,9 +308,6 @@ export class DocumentGeneratorService {
       });
     }
 
-    const carMarkup =
-      Number(deal.finalCarPrice) - Number(dealInvestor.investorTotalAmount);
-
     return {
       date: formatDateRu(new Date()),
 
@@ -334,13 +331,18 @@ export class DocumentGeneratorService {
       passportCode: investor.passportCode || '',
 
       carName: `${deal.car.make} ${deal.car.model} VIN ${deal.car.vin}`,
-      carPrice: formatMoney(Number(deal.finalCarPrice)),
-      carPriceText: formatMoneyToWords(Number(deal.finalCarPrice)),
+
+      investorTotal: formatMoney(Number(dealInvestor.investorTotalAmount)),
+      investorTotalText: formatMoneyToWords(
+        Number(dealInvestor.investorTotalAmount),
+      ),
 
       term: `${deal.term} ${plural(deal.term, 'месяц', 'месяца', 'месяцев')}`,
 
-      carMarkup: formatMoney(carMarkup),
-      carMarkupText: formatMoneyToWords(carMarkup),
+      investorMarkup: formatMoney(Number(dealInvestor.investorMarkup)),
+      investorMarkupText: formatMoneyToWords(
+        Number(dealInvestor.investorMarkup),
+      ),
 
       rows,
     };

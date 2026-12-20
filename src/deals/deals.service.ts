@@ -225,6 +225,11 @@ export class DealsService {
             id: true,
             investorTotalAmount: true,
             investorFirstPaymentDate: true,
+            investorMarkup: true,
+            investorMarkupPercent: true,
+            investorMonthlyPayment: true,
+            investorTotalReturn: true,
+
             investor: {
               select: {
                 id: true,
@@ -296,45 +301,39 @@ export class DealsService {
       .filter((p) => p.direction === 'CLIENT_TO_COMPANY')
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
-    const investorsRemaining = deal.dealInvestors.map((di) => {
-      const investorTotalAmount = Number(di.investorTotalAmount);
+    const investorPaymentsTotal = deal.payments
+      .filter((p) => p.direction === 'COMPANY_TO_INVESTOR')
+      .reduce((sum, p) => sum + Number(p.amount), 0);
 
-      const investorPaid = deal.payments
-        .filter(
-          (p) =>
-            p.direction === 'COMPANY_TO_INVESTOR' &&
-            p.investorId === di.investor.id,
-        )
-        .reduce((sum, p) => sum + Number(p.amount), 0);
+    const paymentsByInvestor = new Map<string, number>();
+    for (const p of deal.payments) {
+      if (p.direction === 'COMPANY_TO_INVESTOR' && p.investorId) {
+        paymentsByInvestor.set(
+          p.investorId,
+          (paymentsByInvestor.get(p.investorId) || 0) + Number(p.amount),
+        );
+      }
+    }
 
-      const investorRemaining = investorTotalAmount - investorPaid;
+    const enrichedDealInvestors = deal.dealInvestors.map((di) => {
+      const investorPaid = paymentsByInvestor.get(di.investor.id) || 0;
+      const investorTotalReturn = Number(di.investorTotalReturn);
+      const investorRemaining = investorTotalReturn - investorPaid;
 
       return {
-        investorId: di.investor.id,
-        investorName: [
-          di.investor.lastName,
-          di.investor.firstName,
-          di.investor.middleName,
-        ]
-          .filter(Boolean)
-          .join(' '),
-        totalAmount: investorTotalAmount,
+        ...di,
         paid: Math.round(investorPaid),
         remaining: Math.round(investorRemaining),
       };
     });
 
-    const investorPaymentsTotal = deal.payments
-      .filter((p) => p.direction === 'COMPANY_TO_INVESTOR')
-      .reduce((sum, p) => sum + Number(p.amount), 0);
-
     const clientTotalAmount = Number(deal.clientTotalAmount);
 
     return {
       ...deal,
+      dealInvestors: enrichedDealInvestors,
       clientTotalAmount,
       clientRemaining: clientTotalAmount - clientPaymentsTotal,
-      investorsRemaining,
       clientPaid: clientPaymentsTotal,
       investorPaid: investorPaymentsTotal,
     };
@@ -1078,7 +1077,7 @@ export class DealsService {
       this.buildInvestorSchedule(
         di.deal,
         investor,
-        Number(di.investorTotalAmount),
+        Number(di.investorMonthlyPayment),
         di.investorFirstPaymentDate,
         di.deal.payments,
         now,
@@ -1153,7 +1152,7 @@ export class DealsService {
         this.buildInvestorSchedule(
           deal,
           di.investor,
-          Number(di.investorTotalAmount),
+          Number(di.investorMonthlyPayment),
           di.investorFirstPaymentDate,
           paymentsByInvestor.get(di.investorId) || [],
           now,
@@ -1245,7 +1244,7 @@ export class DealsService {
         investorContactPerson: di.investor.contactPerson,
         investorPhone: di.investor.phone,
         nextPaymentDate: expectedDate,
-        monthlyPayment: Math.round(Number(di.investorTotalAmount) / deal.term),
+        monthlyPayment: Number(di.investorMonthlyPayment),
         status,
         daysUntilDue,
         currentMonth,
@@ -1275,7 +1274,7 @@ export class DealsService {
       firstName: string;
       middleName: string | null;
     },
-    investorTotalAmount: number,
+    investorMonthlyPayment: number,
     investorFirstPaymentDate: Date | null,
     payments: (typeof deal.payments)[number][],
     now: Date,
@@ -1286,7 +1285,7 @@ export class DealsService {
 
     baseDate.setUTCHours(0, 0, 0, 0);
 
-    const monthlyPayment = Math.round(investorTotalAmount / deal.term);
+    const monthlyPayment = investorMonthlyPayment;
 
     const monthToPayment = new Map<number, (typeof payments)[number]>();
     const sortedPayments = [...payments].sort(

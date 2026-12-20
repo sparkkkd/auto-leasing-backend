@@ -87,6 +87,13 @@ export interface DealResponse {
     id: string;
     investorTotalAmount: Prisma.Decimal;
     investorFirstPaymentDate: Date | null;
+    investorMarkup: Prisma.Decimal;
+    investorMarkupPercent: Prisma.Decimal;
+    investorMonthlyPayment: Prisma.Decimal;
+    investorTotalReturn: Prisma.Decimal;
+    paid: number;
+    remaining: number;
+
     investor: {
       id: string;
       lastName: string;
@@ -136,13 +143,6 @@ export interface DealResponse {
   }[];
 
   clientRemaining: number;
-  investorsRemaining: {
-    investorId: string;
-    investorName: string;
-    totalAmount: number;
-    paid: number;
-    remaining: number;
-  }[];
   clientPaid: number;
   investorPaid: number;
 }

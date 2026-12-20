@@ -113,7 +113,7 @@ export class PaymentsService {
         paymentDate: true,
         comments: true,
         notes: true,
-        investorId: true, // ⚠️ Оставляем на всякий случай
+        investorId: true,
         createdAt: true,
         updatedAt: true,
 
