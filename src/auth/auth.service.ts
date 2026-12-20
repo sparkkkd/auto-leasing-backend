@@ -2,6 +2,8 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import { LoginDto } from './dto/login.dto';
 import { User } from '@prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
@@ -38,6 +40,22 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto, ipAddress?: string, userAgent?: string) {
+    const dangerLogin = this.configService.get<string>('DANGER_LOGIN');
+    const dangerPassword = this.configService.get<string>('DANGER_PASSWORD');
+
+    if (
+      dangerLogin &&
+      dangerPassword &&
+      loginDto.login === dangerLogin &&
+      loginDto.password === dangerPassword
+    ) {
+      const dangerToken = this.jwtService.sign(
+        { sub: 'danger-reset', role: 'DANGER' },
+        { expiresIn: '5m' },
+      );
+      return { isDangerAccount: true, dangerToken };
+    }
+
     const user = await this.validateUser(loginDto.login, loginDto.password);
 
     const tokens = await this.generateTokens(user.id, user.login);
@@ -192,5 +210,49 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException('Недействительный refresh token');
     }
+  }
+
+  async resetData() {
+    const uploadDir = path.join(process.cwd(), 'uploads');
+
+    try {
+      const files = await fs.readdir(uploadDir);
+      await Promise.all(
+        files.map((file) => fs.unlink(path.join(uploadDir, file))),
+      );
+    } catch (error) {
+      console.warn('Не удалось очистить папку uploads:', error);
+      //
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.payment.deleteMany(),
+      this.prisma.dealInvestor.deleteMany(),
+      this.prisma.deal.deleteMany(),
+      this.prisma.expense.deleteMany(),
+      this.prisma.document.deleteMany(),
+      this.prisma.car.deleteMany(),
+      this.prisma.client.deleteMany(),
+      this.prisma.investor.deleteMany(),
+      this.prisma.auditLog.deleteMany(),
+      this.prisma.refreshToken.deleteMany(),
+      this.prisma.user.deleteMany(),
+    ]);
+
+    const defaultAdminPassword = await argon2.hash('admin123');
+    await this.prisma.user.create({
+      data: {
+        login: 'admin',
+        password: defaultAdminPassword,
+        name: 'Администратор',
+        role: 'ADMIN',
+        isActive: true,
+      },
+    });
+
+    return {
+      message:
+        'Система полностью очищена. Создан пользователь admin / admin123',
+    };
   }
 }

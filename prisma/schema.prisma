@@ -204,7 +204,11 @@ model DealInvestor {
   investorId String
   investor   Investor @relation(fields: [investorId], references: [id], onDelete: Cascade)
 
-  investorTotalAmount Decimal @db.Decimal(12, 2)
+  investorTotalAmount    Decimal @db.Decimal(12, 2)
+  investorMarkupPercent  Decimal @default(0)
+  investorMarkup         Decimal @default(0)
+  investorTotalReturn    Decimal @default(0)
+  investorMonthlyPayment Decimal @default(0)
 
   investorFirstPaymentDate DateTime?
 

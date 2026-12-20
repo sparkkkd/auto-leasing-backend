@@ -439,6 +439,10 @@ export class DealsService {
               investorFirstPaymentDate: inv.investorFirstPaymentDate
                 ? new Date(inv.investorFirstPaymentDate)
                 : undefined,
+              investorMarkupPercent: inv.investorMarkupPercent,
+              investorMarkup: inv.investorMarkup,
+              investorTotalReturn: inv.investorTotalReturn,
+              investorMonthlyPayment: inv.investorMonthlyPayment,
             })),
           },
         },
@@ -494,7 +498,22 @@ export class DealsService {
           clientId: deal.clientId,
           investors: deal.dealInvestors.map((di) => ({
             investorId: di.investor.id,
-            amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+            investorName: `${di.investor.lastName} ${di.investor.firstName}`,
+            investorTotalAmount: this.auditLogService.formatDecimal(
+              di.investorTotalAmount,
+            ),
+            investorMarkupPercent: this.auditLogService.formatDecimal(
+              di.investorMarkupPercent,
+            ),
+            investorMarkup: this.auditLogService.formatDecimal(
+              di.investorMarkup,
+            ),
+            investorTotalReturn: this.auditLogService.formatDecimal(
+              di.investorTotalReturn,
+            ),
+            investorMonthlyPayment: this.auditLogService.formatDecimal(
+              di.investorMonthlyPayment,
+            ),
           })),
         },
       },
@@ -610,6 +629,13 @@ export class DealsService {
 
     const processDealInvestors = async (tx: Prisma.TransactionClient) => {
       if (incomingInvestors && Array.isArray(incomingInvestors)) {
+        const uniqueIds = new Set(
+          incomingInvestors.map((inv) => inv.investorId),
+        );
+        if (uniqueIds.size !== incomingInvestors.length) {
+          throw new BadRequestException('Переданы дубликаты инвесторов');
+        }
+
         const currentInvestors = await tx.dealInvestor.findMany({
           where: { dealId: id },
           select: { id: true, investorId: true },
@@ -636,6 +662,10 @@ export class DealsService {
             investorFirstPaymentDate: inv.investorFirstPaymentDate
               ? new Date(inv.investorFirstPaymentDate)
               : null,
+            investorMarkupPercent: inv.investorMarkupPercent,
+            investorMarkup: inv.investorMarkup,
+            investorTotalReturn: inv.investorTotalReturn,
+            investorMonthlyPayment: inv.investorMonthlyPayment,
           };
 
           if (existing) {
@@ -1440,7 +1470,11 @@ export class DealsService {
         lastName: string;
         middleName: string;
         firstName: string;
-        amount: number;
+        investorTotalAmount: number;
+        investorMarkupPercent: number;
+        investorMarkup: number;
+        investorTotalReturn: number;
+        investorMonthlyPayment: number;
       };
 
       const oldInvestors: InvestorSnapshot[] = oldDeal.dealInvestors
@@ -1455,7 +1489,19 @@ export class DealsService {
           lastName: di.investor.lastName,
           firstName: di.investor.firstName,
           middleName: di.investor.middleName,
-          amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+          investorTotalAmount: this.auditLogService.formatDecimal(
+            di.investorTotalAmount,
+          ),
+          investorMarkupPercent: this.auditLogService.formatDecimal(
+            di.investorMarkupPercent,
+          ),
+          investorMarkup: this.auditLogService.formatDecimal(di.investorMarkup),
+          investorTotalReturn: this.auditLogService.formatDecimal(
+            di.investorTotalReturn,
+          ),
+          investorMonthlyPayment: this.auditLogService.formatDecimal(
+            di.investorMonthlyPayment,
+          ),
         }));
 
       const newInvestors: InvestorSnapshot[] = newDeal.dealInvestors
@@ -1470,7 +1516,19 @@ export class DealsService {
           lastName: di.investor.lastName,
           firstName: di.investor.firstName,
           middleName: di.investor.middleName,
-          amount: this.auditLogService.formatDecimal(di.investorTotalAmount),
+          investorTotalAmount: this.auditLogService.formatDecimal(
+            di.investorTotalAmount,
+          ),
+          investorMarkupPercent: this.auditLogService.formatDecimal(
+            di.investorMarkupPercent,
+          ),
+          investorMarkup: this.auditLogService.formatDecimal(di.investorMarkup),
+          investorTotalReturn: this.auditLogService.formatDecimal(
+            di.investorTotalReturn,
+          ),
+          investorMonthlyPayment: this.auditLogService.formatDecimal(
+            di.investorMonthlyPayment,
+          ),
         }));
 
       if (JSON.stringify(oldInvestors) !== JSON.stringify(newInvestors)) {

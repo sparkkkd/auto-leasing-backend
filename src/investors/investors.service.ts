@@ -69,6 +69,14 @@ export class InvestorsService {
           contactPerson: true,
           phone: true,
 
+          dealInvestors: {
+            select: {
+              deal: {
+                select: { status: true },
+              },
+            },
+          },
+
           _count: {
             select: {
               dealInvestors: true,

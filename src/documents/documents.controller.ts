@@ -29,17 +29,9 @@ import type {
 } from 'src/common/types';
 import { ExpiringInsuranceDto } from './dto/expiring-insurance.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
-import {
-  DocumentGeneratorService,
-  type DocumentTemplateType,
-} from 'src/document-generator/document-generator.service';
+import { DocumentGeneratorService } from 'src/document-generator/document-generator.service';
 import { IpAddress } from 'src/common/decorators/ip-address.decorator';
 import { UserAgent } from 'src/common/decorators/user-agent.decorator';
-
-const VALID_TEMPLATES: DocumentTemplateType[] = [
-  'contract-client',
-  'contract-investor',
-];
 
 @Controller('documents')
 @UseGuards(RolesGuard)
@@ -117,25 +109,16 @@ export class DocumentsController {
   }
 
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
-  @Get('generate/:dealId')
+  @Get('generate/client/:dealId')
   async generateDocument(
     @Param('dealId') dealId: string,
-    @Query('template') template: DocumentTemplateType,
     @Res() res: Response,
   ) {
-    if (!VALID_TEMPLATES.includes(template)) {
-      throw new BadRequestException(
-        `Неверный тип шаблона. Допустимые: ${VALID_TEMPLATES.join(', ')}`,
-      );
-    }
-
     try {
-      const buffer = await this.documentGenerator.generateDealDocument(
-        dealId,
-        template,
-      );
+      const buffer =
+        await this.documentGenerator.generateClientDealDocument(dealId);
 
-      const fileName = `${template}-${dealId.slice(0, 8)}.docx`;
+      const fileName = `contract-client-${dealId.slice(0, 8)}.docx`;
 
       res.set({
         'Content-Type':
@@ -151,6 +134,42 @@ export class DocumentsController {
       }
 
       console.error('Ошибка генерации документа:', error);
+
+      const message =
+        error instanceof Error ? error.message : 'Неизвестная ошибка';
+      throw new BadRequestException(`Ошибка генерации: ${message}`);
+    }
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  @Get('generate/:dealId/investor/:investorId')
+  async generateInvestorDocument(
+    @Param('dealId') dealId: string,
+    @Param('investorId') investorId: string,
+    @Res() res: Response,
+  ) {
+    try {
+      const buffer = await this.documentGenerator.generateInvestorDealDocument(
+        dealId,
+        investorId,
+      );
+
+      const fileName = `contract-investor-${dealId.slice(0, 8)}-${investorId.slice(0, 8)}.docx`;
+
+      res.set({
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        'Content-Length': buffer.length,
+      });
+
+      res.send(buffer);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+
+      console.error('Ошибка генерации договора инвестора:', error);
 
       const message =
         error instanceof Error ? error.message : 'Неизвестная ошибка';

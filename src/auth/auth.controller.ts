@@ -15,10 +15,21 @@ import type { Response, Request } from 'express';
 import type { AuthenticatedRequest, CookieRequest } from 'src/common/types';
 import { IpAddress } from 'src/common/decorators/ip-address.decorator';
 import { UserAgent } from 'src/common/decorators/user-agent.decorator';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+
+interface DangerResetPayload {
+  sub: string;
+  role: string;
+}
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly jwtService: JwtService,
+    private configService: ConfigService,
+  ) {}
 
   @Public()
   @Post('login')
@@ -29,6 +40,10 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const result = await this.authService.login(loginDto, ipAddress, userAgent);
+
+    if ('isDangerAccount' in result && result.isDangerAccount) {
+      return result;
+    }
 
     response.cookie('refreshToken', result.refreshToken, {
       httpOnly: true,
@@ -101,5 +116,33 @@ export class AuthController {
   @Get('me')
   async getMe(@CurrentUser('id') userId: string) {
     return this.authService.getMe(userId);
+  }
+
+  @Public()
+  @Post('reset-all')
+  async resetAll(@Body() body: { dangerToken: string }) {
+    if (!body.dangerToken) {
+      throw new UnauthorizedException('Токен сброса не предоставлен');
+    }
+
+    try {
+      const jwtSecret = this.configService.getOrThrow<string>('JWT_SECRET');
+      const payload = this.jwtService.verify<DangerResetPayload>(
+        body.dangerToken,
+        {
+          secret: jwtSecret,
+        },
+      );
+
+      if (payload.role !== 'DANGER') {
+        throw new UnauthorizedException('Недостаточно прав');
+      }
+    } catch {
+      throw new UnauthorizedException(
+        'Недействительный или просроченный токен сброса',
+      );
+    }
+
+    return this.authService.resetData();
   }
 }

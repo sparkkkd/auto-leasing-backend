@@ -161,6 +161,10 @@ export type DealWithInvestors = {
   notes: string[] | null;
   dealInvestors: {
     investorTotalAmount: number | Prisma.Decimal;
+    investorMarkupPercent: number | Prisma.Decimal;
+    investorMarkup: number | Prisma.Decimal;
+    investorTotalReturn: number | Prisma.Decimal;
+    investorMonthlyPayment: number | Prisma.Decimal;
     investor: {
       id: string;
       firstName: string;

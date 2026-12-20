@@ -9,6 +9,13 @@ export interface InvestorListResponse {
   type: InvestorType;
   contactPerson: string | null;
   phone: string | null;
+
+  dealInvestors: {
+    deal: {
+      status: DealStatus;
+    };
+  }[];
+
   _count: {
     dealInvestors: number;
   };
