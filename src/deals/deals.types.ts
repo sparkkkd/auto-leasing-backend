@@ -170,6 +170,6 @@ export type DealWithInvestors = {
       firstName: string;
       lastName: string;
       middleName: string;
-    } | null;
+    };
   }[];
 };

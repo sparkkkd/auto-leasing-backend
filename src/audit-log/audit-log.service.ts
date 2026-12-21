@@ -491,17 +491,17 @@ export class AuditLogService {
 
   formatDecimal(value: unknown): number {
     if (value === null || value === undefined) return 0;
-    if (typeof value === 'number') return value;
-    if (typeof value === 'string') return Number(value);
+    if (typeof value === 'number') return Math.round(value);
+    if (typeof value === 'string') return Math.round(Number(value));
     if (
       typeof value === 'object' &&
       's' in value &&
       'e' in value &&
       'c' in value
     ) {
-      return Number(value);
+      return Math.round(Number(value));
     }
-    return Number(value);
+    return Math.round(Number(value));
   }
 
   formatArray<T>(items: T[], formatter: (item: T) => string): string {

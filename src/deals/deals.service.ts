@@ -1388,7 +1388,8 @@ export class DealsService {
     dto: UpdateDealDto,
     newDeal: DealWithInvestors,
   ): Record<string, unknown> {
-    const changes: Record<string, { old: unknown; new: unknown }> = {};
+    const changes: Record<string, { old: unknown; new: unknown } | unknown[]> =
+      {};
 
     if (
       dto.contractNumber !== undefined &&
@@ -1464,74 +1465,138 @@ export class DealsService {
     }
 
     if (dto.investors) {
-      type InvestorSnapshot = {
-        investorId: string;
+      // ✅ Строгая типизация структуры изменений инвестора
+      type InvestorChange =
+        | {
+            investorId: string;
+            investorName: string;
+            type: 'updated';
+            changes: Record<
+              string,
+              { old: string | number; new: string | number }
+            >;
+          }
+        | {
+            investorId: string;
+            investorName: string;
+            type: 'added' | 'removed';
+            data: Record<string, string | number>;
+          };
+
+      const investorChanges: InvestorChange[] = [];
+
+      // ✅ Строгая типизация аргумента функции getName
+      const getName = (inv: {
         lastName: string;
-        middleName: string;
         firstName: string;
-        investorTotalAmount: number;
-        investorMarkupPercent: number;
-        investorMarkup: number;
-        investorTotalReturn: number;
-        investorMonthlyPayment: number;
-      };
+        middleName: string | null;
+      }) =>
+        [inv.lastName, inv.firstName, inv.middleName].filter(Boolean).join(' ');
 
-      const oldInvestors: InvestorSnapshot[] = oldDeal.dealInvestors
-        .filter(
-          (
-            di,
-          ): di is typeof di & { investor: NonNullable<typeof di.investor> } =>
-            di.investor !== null,
-        )
-        .map((di) => ({
-          investorId: di.investor.id,
-          lastName: di.investor.lastName,
-          firstName: di.investor.firstName,
-          middleName: di.investor.middleName,
-          investorTotalAmount: this.auditLogService.formatDecimal(
-            di.investorTotalAmount,
-          ),
-          investorMarkupPercent: this.auditLogService.formatDecimal(
-            di.investorMarkupPercent,
-          ),
-          investorMarkup: this.auditLogService.formatDecimal(di.investorMarkup),
-          investorTotalReturn: this.auditLogService.formatDecimal(
-            di.investorTotalReturn,
-          ),
-          investorMonthlyPayment: this.auditLogService.formatDecimal(
-            di.investorMonthlyPayment,
-          ),
-        }));
+      // ✅ Тип элементов Map выводится автоматически из oldDeal.dealInvestors
+      const oldMap = new Map(
+        oldDeal.dealInvestors.map((di) => [di.investor.id, di]),
+      );
+      const newMap = new Map(
+        newDeal.dealInvestors.map((di) => [di.investor.id, di]),
+      );
 
-      const newInvestors: InvestorSnapshot[] = newDeal.dealInvestors
-        .filter(
-          (
-            di,
-          ): di is typeof di & { investor: NonNullable<typeof di.investor> } =>
-            di.investor !== null,
-        )
-        .map((di) => ({
-          investorId: di.investor.id,
-          lastName: di.investor.lastName,
-          firstName: di.investor.firstName,
-          middleName: di.investor.middleName,
-          investorTotalAmount: this.auditLogService.formatDecimal(
-            di.investorTotalAmount,
-          ),
-          investorMarkupPercent: this.auditLogService.formatDecimal(
-            di.investorMarkupPercent,
-          ),
-          investorMarkup: this.auditLogService.formatDecimal(di.investorMarkup),
-          investorTotalReturn: this.auditLogService.formatDecimal(
-            di.investorTotalReturn,
-          ),
-          investorMonthlyPayment: this.auditLogService.formatDecimal(
-            di.investorMonthlyPayment,
-          ),
-        }));
+      // 1. Проверяем обновленных и новых инвесторов
+      for (const [investorId, newDi] of newMap) {
+        const oldDi = oldMap.get(investorId);
+        const name = getName(newDi.investor);
 
-      if (JSON.stringify(oldInvestors) !== JSON.stringify(newInvestors)) {
-        changes.investors = { old: oldInvestors, new: newInvestors };
+        if (oldDi) {
+          // Инвестор уже был, ищем изменения в конкретных полях
+          const fieldChanges: Record<
+            string,
+            { old: string | number; new: string | number }
+          > = {};
+
+          // ✅ as const делает массив readonly, чтобы TypeScript знал точные ключи
+          const fieldsToCheck = [
+            'investorTotalAmount',
+            'investorMarkupPercent',
+            'investorMarkup',
+            'investorTotalReturn',
+            'investorMonthlyPayment',
+          ] as const;
+
+          for (const field of fieldsToCheck) {
+            const oldVal = this.auditLogService.formatDecimal(oldDi[field]);
+            const newVal = this.auditLogService.formatDecimal(newDi[field]);
+
+            if (oldVal !== newVal) {
+              fieldChanges[field] = { old: oldVal, new: newVal };
+            }
+          }
+
+          // Если есть изменения, добавляем в лог
+          if (Object.keys(fieldChanges).length > 0) {
+            investorChanges.push({
+              investorId,
+              investorName: name,
+              type: 'updated',
+              changes: fieldChanges,
+            });
+          }
+        } else {
+          // Инвестор был добавлен
+          investorChanges.push({
+            investorId,
+            investorName: name,
+            type: 'added',
+            data: {
+              investorTotalAmount: this.auditLogService.formatDecimal(
+                newDi.investorTotalAmount,
+              ),
+              investorMarkupPercent: this.auditLogService.formatDecimal(
+                newDi.investorMarkupPercent,
+              ),
+              investorMarkup: this.auditLogService.formatDecimal(
+                newDi.investorMarkup,
+              ),
+              investorTotalReturn: this.auditLogService.formatDecimal(
+                newDi.investorTotalReturn,
+              ),
+              investorMonthlyPayment: this.auditLogService.formatDecimal(
+                newDi.investorMonthlyPayment,
+              ),
+            },
+          });
+        }
+      }
+
+      // 2. Проверяем удаленных инвесторов
+      for (const [investorId, oldDi] of oldMap) {
+        if (!newMap.has(investorId)) {
+          investorChanges.push({
+            investorId,
+            investorName: getName(oldDi.investor),
+            type: 'removed',
+            data: {
+              investorTotalAmount: this.auditLogService.formatDecimal(
+                oldDi.investorTotalAmount,
+              ),
+              investorMarkupPercent: this.auditLogService.formatDecimal(
+                oldDi.investorMarkupPercent,
+              ),
+              investorMarkup: this.auditLogService.formatDecimal(
+                oldDi.investorMarkup,
+              ),
+              investorTotalReturn: this.auditLogService.formatDecimal(
+                oldDi.investorTotalReturn,
+              ),
+              investorMonthlyPayment: this.auditLogService.formatDecimal(
+                oldDi.investorMonthlyPayment,
+              ),
+            },
+          });
+        }
+      }
+
+      if (investorChanges.length > 0) {
+        changes.investors = investorChanges;
       }
     }
 
