@@ -72,7 +72,7 @@ export class DocumentGeneratorService {
 
     const templatePath = path.join(
       process.cwd(),
-      'src',
+      // 'src', only in dev
       'templates',
       'contract-client.docx',
     );
@@ -226,7 +226,7 @@ export class DocumentGeneratorService {
 
     const templatePath = path.join(
       process.cwd(),
-      'src',
+      // 'src', only in dev
       'templates',
       'contract-investor.docx',
     );
