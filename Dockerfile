@@ -8,6 +8,7 @@ COPY package*.json ./
 COPY prisma ./prisma/
 
 RUN npm install
+RUN npm install -g @nestjs/cli
 RUN npx prisma generate
 
 COPY . .
